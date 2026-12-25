@@ -69,6 +69,8 @@ def run_command(
         stderr=subprocess.PIPE,
         text=True,
         start_new_session=True,
+        # Notes an agent creates must be private, or the context loader skips them.
+        umask=0o077,
     )
     sent_input = False
     while True:

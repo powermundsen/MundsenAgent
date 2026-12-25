@@ -9,6 +9,15 @@ kompatibilitetsbrudd. `release-manifest.json` er den maskinlesbare kontrakten.
 
 ## [Unreleased]
 
+### Security
+
+- Claude-sesjonen inneholder nå bare `Read`, `Edit`, `Write`, `Glob`, `Grep` og
+  `Skill`. Før ble bare `--allowedTools` brukt, som forhåndsgodkjenner verktøy
+  uten å fjerne de andre. Skall og nett sto derfor fortsatt i verktøylisten.
+- Claudes filverktøy er avgrenset til instanskatalogen og midlertidige vedlegg.
+  Før kunne de lese `config/secrets.env` og skrive andre steder på disken.
+- Hooks, skallkommandoer i skills og MCP-servere er slått av i Claude-sesjonen.
+
 ### Added
 
 - Avskrudd feature-register med deklarerte avhengigheter og påkrevde
@@ -77,6 +86,13 @@ kompatibilitetsbrudd. `release-manifest.json` er den maskinlesbare kontrakten.
   nedlasting fra GitHubs separate assetdomene.
 
 ### Fixed
+
+- Et nytt notat stopper ikke lenger alle senere svar. Filer agentene lager blir
+  private, og én utrygg eller ødelagt notatfil blir utelatt og navngitt i
+  stedet for å avbryte svaret. `mundsen-agent health` viser årsaken.
+- Et langt langtidsminne skyver ikke lenger ut åpne tråder og påminnelser. Hver
+  del av konteksten har sin egen plass.
+- Meldinger viser riktig kommando, `mundsen-agent`.
 
 - `install.sh` sammenligner nå en gjenoppbygd payload mot en allerede
   installert utgivelse med samme versjonsnummer via innholdshash

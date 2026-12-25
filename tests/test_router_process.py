@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import os
+import stat
 import sys
 import tempfile
 import threading
 import time
 import unittest
+from pathlib import Path
 
 from mundsen_agent.router.process import run_command
 
@@ -58,6 +60,20 @@ class TestControlledProcess(unittest.TestCase):
 
         self.assertEqual(result.status, "cancelled")
         self.assertLess(time.monotonic() - started, 2)
+
+    def test_files_created_by_an_agent_process_are_private(self) -> None:
+        previous = os.umask(0o022)
+        self.addCleanup(os.umask, previous)
+        with tempfile.TemporaryDirectory() as temp:
+            run_command(
+                [sys.executable, "-c", "open('note.md', 'w').write('x')"],
+                cwd=temp,
+                env=os.environ,
+                timeout_seconds=5,
+            )
+            mode = stat.S_IMODE((Path(temp) / "note.md").stat().st_mode)
+
+        self.assertEqual(mode, 0o600)
 
 
 if __name__ == "__main__":

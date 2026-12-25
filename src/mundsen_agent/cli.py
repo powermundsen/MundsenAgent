@@ -144,7 +144,7 @@ def _cmd_setup(paths: MundsenAgentPaths, args: argparse.Namespace) -> int:
             )
     else:
         print(
-            f"Start the bridge with `mundsen run` or `mundsen service install`. "
+            f"Start the bridge with `mundsen-agent run` or `mundsen-agent service install`. "
             f"{settings.assistant_name} will only speak first if you authorized "
             "the first Telegram message."
         )

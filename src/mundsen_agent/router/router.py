@@ -39,9 +39,16 @@ def _user_error(category: str, language: str) -> str:
             else "The agent timed out. Please try again."
         ),
         "auth": (
-            "Agenten må logges inn på nytt. Kjør `mundsen auth` lokalt."
+            "Agenten må logges inn på nytt. Kjør `mundsen-agent auth all` lokalt."
             if norwegian
-            else "The agent must sign in again. Run `mundsen auth` locally."
+            else "The agent must sign in again. Run `mundsen-agent auth all` locally."
+        ),
+        "cli_outdated": (
+            "Agentprogrammet er for gammelt for den trygge verktøygrensen og "
+            "må oppdateres lokalt."
+            if norwegian
+            else "The agent program is too old for the safe tool boundary and "
+            "must be updated locally."
         ),
         "binary_missing": (
             "En agent mangler. Kjør Mundsen Agent-installeren på nytt lokalt."
@@ -205,11 +212,11 @@ class AgentRouter:
                 return self._text(
                     (
                         "Rollback kjøres ikke fra Telegram. Kontroller health og kjør "
-                        f"`mundsen rollback{suffix}` lokalt etter godkjenning."
+                        f"`mundsen-agent rollback{suffix}` lokalt etter godkjenning."
                     ),
                     (
                         "Rollback is not run from Telegram. Check health and run "
-                        f"`mundsen rollback{suffix}` locally after approval."
+                        f"`mundsen-agent rollback{suffix}` locally after approval."
                     ),
                 )
             alias = command[1:]

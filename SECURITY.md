@@ -63,6 +63,31 @@ runtimebrukeren. De må derfor være betrodde, absolutte executable-filer og er
 ikke en sandboxgrense. Connectorgrensesnittet tilbyr ikke skrive- eller
 kontrollhandlinger.
 
+## Verktøygrense per agent
+
+De to agentene har ikke samme grense.
+
+**Claude Code** starter med `--tools`, som bestemmer hvilke verktøy som finnes:
+`Read`, `Edit`, `Write`, `Glob`, `Grep` og `Skill`. Skall, nett, planlegging og
+kontokoblinger finnes ikke i sesjonen. Filverktøyene virker bare i
+instanskatalogen, pluss lesing av midlertidige vedlegg. Bot-token, øvrig
+konfigurasjon og resten av hjemmekatalogen er utenfor. Hooks og skallkommandoer
+i skills er slått av, og MCP-servere lastes ikke.
+
+Dette er prøvd med Claude Code 2.1.358 mot en lokal, falsk modelltjener som ba
+om hvert verktøy. Det er ikke prøvd med en innlogget konto. En eldre CLI som
+mangler flaggene, stopper med en feil i stedet for å kjøre uten grense.
+
+**Codex CLI** har et skall i sin egen sandkasse (`workspace-write`). Den kan
+bare skrive i instansen og cachekatalogen, men kan lese det
+operativsystembrukeren kan lese, også `config/secrets.env`. Bruk en egen lokal
+bruker, eller bare Claude, hvis det er et problem. Husk at auto-modus kan
+bytte til Codex når Claude feiler. `/claude` låser valget.
+
+Filer agentene lager får modus `0600`. En notatfil som er en symlink, er lesbar
+for andre eller er ødelagt, blir utelatt fra konteksten uten at innholdet
+vises. `mundsen-agent health` sier hvilken fil det gjelder.
+
 ## Agenthandlinger og godkjenning
 
 Agentenes tekst er ubetrodd input til handlingslaget. Instruksjoner som kommer

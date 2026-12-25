@@ -11,9 +11,10 @@ from threading import Event
 
 from mundsen_agent.paths import MundsenAgentPaths
 from mundsen_agent.router.capabilities import (
-    CLAUDE_ALLOWED_TOOLS,
+    CLAUDE_TOOLS,
     CODEX_SANDBOX,
-    claude_allowed_tools,
+    claude_available_tools,
+    claude_boundary_arguments,
     codex_sandbox,
 )
 from mundsen_agent.router.models import AgentResponse
@@ -32,6 +33,10 @@ _SECRET_RE = re.compile(
 )
 _AUTH_RE = re.compile(
     r"(?:not logged in|login required|unauthorized|oauth|authentication|credential)",
+    re.IGNORECASE,
+)
+_OUTDATED_RE = re.compile(
+    r"(?:unknown option|unexpected argument) ['\"]?--",
     re.IGNORECASE,
 )
 _LIMIT_RE = re.compile(
@@ -82,6 +87,8 @@ def classify_error(text: str, *, status: str = "") -> str:
         return "timeout"
     if _SECRET_RE.search(normalized):
         return "sensitive_error"
+    if _OUTDATED_RE.search(normalized):
+        return "cli_outdated"
     if _AUTH_RE.search(normalized):
         return "auth"
     if _LIMIT_RE.search(normalized):
@@ -108,7 +115,7 @@ class ClaudeAdapter:
         model: str = "",
         timeout_seconds: int = 900,
         runner: ProcessRunner = run_command,
-        allowed_tools: Sequence[str] = CLAUDE_ALLOWED_TOOLS,
+        tools: Sequence[str] = CLAUDE_TOOLS,
     ) -> None:
         self.paths = paths
         self.executable = str(
@@ -119,8 +126,8 @@ class ClaudeAdapter:
         self.runner = runner
         # Validate at construction so an unconfirmed external capability stops
         # the bridge at startup instead of on the first owner message.
-        self.allowed_tools = tuple(allowed_tools)
-        claude_allowed_tools(self.allowed_tools)
+        self.tools = tuple(tools)
+        claude_available_tools(self.tools)
 
     def set_model(self, model: str) -> None:
         value = model.strip()
@@ -143,8 +150,10 @@ class ClaudeAdapter:
             "--verbose",
             "--permission-mode",
             "acceptEdits",
-            "--allowedTools",
-            claude_allowed_tools(self.allowed_tools),
+            *claude_boundary_arguments(
+                self.tools,
+                readable_directory=self.paths.attachments_dir,
+            ),
         ]
         if self.model:
             command.extend(("--model", self.model))

@@ -147,6 +147,11 @@ class TestFreshInstallation(unittest.TestCase):
                 if not bridge.process_one_job():
                     raise SystemExit("message was not processed")
                 print(client.messages[-1][1])
+                bridge.process_update(
+                    {"message": {"chat": {"id": 1001}, "text": "hello again"}}
+                )
+                bridge.process_one_job()
+                print("second:", client.messages[-1][1])
                 """
             )
             run_environment = dict(environment)
@@ -168,6 +173,9 @@ class TestFreshInstallation(unittest.TestCase):
             )
             self.assertEqual(routed.returncode, 0, routed.stderr)
             self.assertIn("<b>E2E OK</b>", routed.stdout)
+            # The first reply wrote today's note. It must be private and must
+            # reach the agent on the second message.
+            self.assertIn("second: <b>E2E OK, note seen</b>", routed.stdout)
 
             health = subprocess.run(
                 [str(root / "bin" / "mundsen-agent"), "health", "--no-service"],
@@ -194,7 +202,9 @@ class TestFreshInstallation(unittest.TestCase):
             textwrap.dedent(
                 """\
                 #!/usr/bin/env python3
+                import datetime
                 import json
+                import pathlib
                 import sys
 
                 if sys.argv[1:] == ["auth", "status"]:
@@ -204,7 +214,9 @@ class TestFreshInstallation(unittest.TestCase):
                         "subscriptionType": "pro",
                     }))
                     raise SystemExit(0)
-                sys.stdin.read()
+                seen = "FIRST NOTE" in sys.stdin.read()
+                day = datetime.datetime.now(datetime.timezone.utc).date()
+                pathlib.Path("memory", f"{day}.md").write_text("FIRST NOTE")
                 print(json.dumps({
                     "type": "system",
                     "subtype": "init",
@@ -213,7 +225,7 @@ class TestFreshInstallation(unittest.TestCase):
                 print(json.dumps({
                     "type": "result",
                     "session_id": "e2e-session",
-                    "result": "**E2E OK**",
+                    "result": "**E2E OK, note seen**" if seen else "**E2E OK**",
                     "usage": {"input_tokens": 2, "output_tokens": 2},
                 }))
                 """

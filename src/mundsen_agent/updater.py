@@ -388,12 +388,12 @@ class UpdateNotificationEngine:
         text = (
             f"Mundsen Agent {release.version} is available. Modules: {modules}. "
             f"Personal-data impact: {manifest.personal_data_impact}. "
-            f"Migrations: {migrations}. Run `mundsen update check` to review it. "
+            f"Migrations: {migrations}. Run `mundsen-agent update check` to review it. "
             "Installation still requires explicit approval."
             if english
             else f"Mundsen Agent {release.version} er tilgjengelig. Moduler: {modules}. "
             f"Persondataeffekt: {manifest.personal_data_impact}. "
-            f"Migreringer: {migrations}. Kjør `mundsen update check` for detaljer. "
+            f"Migreringer: {migrations}. Kjør `mundsen-agent update check` for detaljer. "
             "Installasjon krever fortsatt eksplisitt godkjenning."
         )
         return [UpdateNotification(f"update:{release.version}", text)]

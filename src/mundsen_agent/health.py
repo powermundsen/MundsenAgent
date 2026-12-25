@@ -9,6 +9,7 @@ from pathlib import Path
 from mundsen_agent.auth import authentication_status
 from mundsen_agent.bridge.telegram_client import TelegramClient, TelegramError
 from mundsen_agent.config import ConfigurationError, load_runtime_settings
+from mundsen_agent.context import unusable_context_files
 from mundsen_agent.features import FeatureSet
 from mundsen_agent.instance import InstanceConfigurationError, load_instance
 from mundsen_agent.module_system import ModuleManager
@@ -73,6 +74,15 @@ def run_health_checks(
         instance_ok = False
         instance_detail = "missing or invalid"
     checks.append(HealthCheck("instance", instance_ok, instance_detail))
+    if instance_ok:
+        problems = unusable_context_files(paths, timezone=instance.timezone)
+        checks.append(
+            HealthCheck(
+                "notes",
+                not problems,
+                "; ".join(problems) if problems else "private and readable",
+            )
+        )
     skills_ok = skill_discovery_is_current(paths)
     checks.append(
         HealthCheck(
