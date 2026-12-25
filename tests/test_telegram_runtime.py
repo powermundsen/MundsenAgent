@@ -468,6 +468,33 @@ class TestTelegramRuntime(unittest.TestCase):
         bridge._send_scheduled_notifications()
         self.assertEqual(delivered, ["reminder:1:due"])
 
+    def test_held_notification_is_offered_again_and_not_lost(self) -> None:
+        delivered: list[str] = []
+        held = {"reminder:1:due"}
+        bridge = TelegramBridge(
+            client=self.client,
+            router=self.router,
+            allowed_chat_id=1001,
+            offset_store=self.bridge.offset_store,
+            audit=self.bridge.audit,
+            scheduled_notifications=lambda: [
+                notification
+                for notification in (
+                    FakeNotification("reminder:1:due", "Påminnelse"),
+                    FakeNotification("smart-home:urgent:1", "Lekkasje"),
+                )
+                if notification.key not in delivered
+            ],
+            scheduled_delivered=delivered.append,
+            hold_notification=lambda key: key in held,
+        )
+        bridge._send_scheduled_notifications()
+        self.assertEqual(delivered, ["smart-home:urgent:1"])
+
+        held.clear()
+        bridge._send_scheduled_notifications()
+        self.assertEqual(delivered, ["smart-home:urgent:1", "reminder:1:due"])
+
 
 if __name__ == "__main__":
     unittest.main()

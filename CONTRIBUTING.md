@@ -71,6 +71,14 @@ Kjør arbeidskopiskannen på hver endring:
 python3 installer/privacy-scan.py
 ```
 
+Kontroller også commitene dine før du pusher. Bruk en adresse på formen
+`<id>+<bruker>@users.noreply.github.com`. Forfatteradressen i en offentlig
+commit kan ikke trekkes tilbake.
+
+```sh
+python3 installer/privacy-scan.py --commits origin/main..HEAD
+```
+
 Før tagg må også hele historikken passere:
 
 ```sh

@@ -63,6 +63,8 @@ Installeren:
 5. Starter de offisielle installasjonene av Claude Code og Codex CLI i et tomt,
    allowlistet miljø med egne HOME-, XDG- og credentialkataloger.
 6. Spør om assistentnavn, språk, tidssone, tone, teknisk nivå og agentvalg.
+   Deretter spør den om søk i eldre notater, vedlegg, rolig tid og oppfølging av
+   påminnelser. Enter beholder standardvalget.
 7. Oppretter personlig instans uten å overskrive eksisterende filer.
 8. Leser Telegram-token skjult, verifiserer boten og parer nøyaktig én privat
    chat med en tilfeldig kode.
@@ -139,6 +141,9 @@ GitHub-credential for en privat fork legges i samme private fil som
 Ikke-hemmelige valg ligger i `config/runtime.env`:
 
 ```dotenv
+MUNDSEN_FEATURES=
+MUNDSEN_QUIET_HOURS=22-08
+MUNDSEN_REMINDER_FOLLOWUPS=0
 MUNDSEN_MODULES=
 MUNDSEN_UPDATE_CHECK=1
 MUNDSEN_UPDATE_REPOSITORY=powermundsen/MundsenAgent

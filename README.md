@@ -12,6 +12,10 @@ hemmeligheter lokalt.
 > Kandidaten er ikke en støttet utgivelse før en fersk installasjon er
 > verifisert i en separat OS-bruker eller VM.
 
+**Vil du ha din egen assistent?** Start med
+[fra fersk klone til egen assistent](docs/getting-started.md). Der står også hva
+som virker, hva som er av og hva som ikke er bygget.
+
 ## Mål
 
 En Mundsen Agent-instans skal kunne:
@@ -76,7 +80,9 @@ tjenestehåndtering og rollback er testet der.
 - idempotent opprettelse av personlig instans og en godkjent, idempotent
   førstesamtale
 - innlasting av profil, åpne tråder, minne og påminnelser på hver agenttur
-- lokal påminnelsesmotor med separat varsling og forfallsvarsel
+- lokal påminnelsesmotor med separat varsling og forfallsvarsel, rolig tid,
+  `/done`, `/snooze` og valgfri oppfølging
+- valgfritt, lokalt søk i eldre notater uten indeks eller ekstra modell
 - sanitert feilhåndtering og privat lokal audit
 - rotert lokal JSONL-audit, filtrert `mundsen-agent logs` og en supportpakke som bare
   inneholder sanitert driftsmetadata
@@ -137,6 +143,7 @@ Dette starter de offisielle installasjonene av manglende CLI-er og går deretter
 videre til Telegram-oppsett, abonnementsinnlogging og valgfri lokal
 bakgrunnstjeneste. Se:
 
+- [Fra fersk klone til egen assistent](docs/getting-started.md)
 - [Installasjon](docs/installation.md)
 - [Oppgradering og rollback](docs/upgrading.md)
 - [Lokal helse og treningsanalyse](docs/local-health.md)

@@ -13,6 +13,14 @@ Ukjente navn, duplikater og manglende avhengigheter stopper oppstart med en
 sanitert konfigurasjonsfeil. `mundsen-agent health` viser hvilke features som er
 aktive.
 
+Du kan også bruke kommandoen, som kontrollerer valget før det lagres:
+
+```sh
+mundsen-agent features
+mundsen-agent features enable memory-search
+mundsen-agent service restart
+```
+
 ## Feature-registeret
 
 `src/mundsen_agent/features.py` er den eneste katalogen over innebygde features. En
@@ -121,6 +129,25 @@ konservativ mal. Filen må finnes, men har ingen effekt før feature-en
 aktiveres. Harde sikkerhetsregler i `AGENTS.md` og `CLAUDE.md` har alltid
 prioritet.
 
+## `memory-search`
+
+Vanligvis får agenten langtidsminne, profil, åpne tråder, påminnelser og dagens
+logg. Med denne søker Mundsen Agent også i `MEMORY.md`, `TODO.md` og
+`memory/*.md` før hver melding, og legger ved høyst tre korte utdrag med filnavn
+og dato. Vanlig småprat gir ingen treff.
+
+Søket skjer lokalt og leser filene direkte. Det finnes ingen indeks, så et
+slettet notat er borte fra neste søk. Det finner bøyninger og sammensatte ord,
+men ikke synonymer. Symlinker og filer andre kan lese, hoppes over. Samtaler
+lagres ikke og er ikke med i søket. Utdragene er merket som gammel tekst og
+ikke instruksjoner. Søket er av under førstesamtalen.
+
+Se hva som er lagret, uten å sende noe til en agent:
+
+```sh
+mundsen-agent memory search tannlege
+```
+
 ## `circuit-breaker`
 
 I auto-modus kan en provider som feiler gjentatte ganger hoppes over i en kort
@@ -133,3 +160,29 @@ MUNDSEN_CIRCUIT_BREAKER_COOLDOWN_SECONDS=300
 ```
 
 Tilstanden er med hensikt bare i minnet. Restart åpner begge providere igjen.
+
+## Rolig tid og oppfølging
+
+Dette er innstillinger, ikke features. De styres av faste regler og bruker ikke
+agenten.
+
+```dotenv
+MUNDSEN_QUIET_HOURS=22-08
+MUNDSEN_REMINDER_FOLLOWUPS=2
+```
+
+`MUNDSEN_QUIET_HOURS` følger tidssonen i `instance.yaml`. Skriv `22:30-07:00`
+for minutter, eller `off`. Varsler venter til den rolige tiden er over og går
+ikke tapt. Svar på det du nettopp skrev, blir ikke holdt igjen. En connector
+kan merke et varsel som haster, se [connectors](connectors.md).
+
+`MUNDSEN_REMINDER_FOLLOWUPS` er 0 til 3, og 0 er standard. Etter
+forfallsvarselet kommer oppfølgingen etter én dag, så tre dager, så sju. Den
+stopper når du svarer `/done`, når linjen fjernes fra `reminders.md`, eller når
+antallet er nådd. Påminnelser som alt er varslet når du slår dette på, åpnes
+ikke igjen.
+
+`/done` og `/snooze` virker også uten oppfølging. `/snooze 3` venter tre dager.
+Har du flere åpne påminnelser, viser svaret koden du trenger, for eksempel
+`/done a1b2c3`. Endrer du teksten eller datoen i linjen, regnes den som en ny
+påminnelse.

@@ -139,9 +139,60 @@ def _scan_history(patterns: dict[str, re.Pattern[bytes]]) -> list[str]:
     return findings
 
 
+_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+")
+_PUBLIC_EMAIL_RE = re.compile(
+    r"(?:[A-Za-z0-9._+-]+@users\.noreply\.github\.com"
+    r"|noreply@(?:github|anthropic)\.com"
+    r"|[A-Za-z0-9._+-]+@(?:localhost|example\.(?:com|org|net)))",
+    re.IGNORECASE,
+)
+
+
+def _scan_commits(revision_range: str, patterns: dict[str, re.Pattern[bytes]]) -> list[str]:
+    """Check authors, committers, and messages, which file scans never see."""
+
+    result = subprocess.run(
+        [
+            "git",
+            "log",
+            "-z",
+            "--format=%h%x1f%an%n%ae%n%cn%n%ce%n%B",
+            "--end-of-options",
+            revision_range,
+        ],
+        check=True,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    findings: list[str] = []
+    for record in filter(None, result.stdout.split("\0")):
+        commit, _, metadata = record.partition("\x1f")
+        display_path = f"commit:{commit}"
+        # The address itself stays out of the report, which may be public.
+        if any(
+            not _PUBLIC_EMAIL_RE.fullmatch(address)
+            for address in _EMAIL_RE.findall(metadata)
+        ):
+            findings.append(f"{display_path}: private email address")
+        findings.extend(
+            _scan_payload(
+                metadata.encode("utf-8"),
+                display_path=display_path,
+                repository_path="",
+                patterns=patterns,
+            )
+        )
+    return findings
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--history", action="store_true")
+    parser.add_argument(
+        "--commits",
+        metavar="RANGE",
+        help="also check commit metadata, for example origin/main..HEAD",
+    )
     parser.add_argument("--deny-text", action="append", default=[])
     args = parser.parse_args(argv)
     patterns = dict(PATTERNS)
@@ -173,12 +224,16 @@ def main(argv: list[str] | None = None) -> int:
         )
     if args.history:
         findings.extend(_scan_history(patterns))
+    if args.commits:
+        findings.extend(_scan_commits(args.commits, patterns))
     if findings:
         print("Privacy scan failed:", file=sys.stderr)
         for finding in findings:
             print(f"  {finding}", file=sys.stderr)
         return 1
     scope = "working tree and Git history" if args.history else "working tree"
+    if args.commits:
+        scope += " and commit metadata"
     print(f"Privacy scan passed for {scope}.")
     return 0
 

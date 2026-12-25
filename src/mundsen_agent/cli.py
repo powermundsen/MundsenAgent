@@ -15,14 +15,25 @@ from mundsen_agent import __version__
 from mundsen_agent.app import build_bridge
 from mundsen_agent.auth import authentication_status, interactive_login
 from mundsen_agent.bridge.telegram_client import TelegramClient, TelegramError
-from mundsen_agent.config import ConfigurationError, load_runtime_settings
+from mundsen_agent.config import (
+    ConfigurationError,
+    RuntimeSettings,
+    load_runtime_settings,
+    parse_env_file,
+)
 from mundsen_agent.diagnostics import (
     DiagnosticsError,
     create_support_bundle,
     read_audit_events,
 )
-from mundsen_agent.health import run_health_checks
+from mundsen_agent.features import (
+    FeatureSet,
+    builtin_feature_registry,
+    parse_enabled_features,
+)
+from mundsen_agent.health import PERSONAL_CHECKS, run_health_checks
 from mundsen_agent.instance import load_instance
+from mundsen_agent.memory_search import search_memory
 from mundsen_agent.module_system import ModuleManager
 from mundsen_agent.modules.local_health import LocalHealthError, LocalHealthModule
 from mundsen_agent.onboarding import OnboardingState, OnboardingStore
@@ -38,7 +49,7 @@ from mundsen_agent.release import (
     rollback_release,
 )
 from mundsen_agent.service import ServiceError, ServiceManager
-from mundsen_agent.setup import interactive_setup
+from mundsen_agent.setup import interactive_setup, set_runtime_value
 from mundsen_agent.skills import SkillError
 from mundsen_agent.updater import (
     DEFAULT_REPOSITORY,
@@ -275,7 +286,11 @@ def _restart_if_installed(paths: MundsenAgentPaths) -> bool:
 
 def _require_healthy(paths: MundsenAgentPaths, *, service: bool) -> None:
     checks = run_health_checks(paths, network=False, service=service)
-    failed = [check.name for check in checks if not check.ok]
+    failed = [
+        check.name
+        for check in checks
+        if not check.ok and check.name not in PERSONAL_CHECKS
+    ]
     if failed:
         raise ReleaseError(
             f"activated release failed health checks: {', '.join(failed)}"
@@ -480,6 +495,44 @@ def _cmd_training(paths: MundsenAgentPaths, args: argparse.Namespace) -> int:
     return 0 if all(check.ok for check in checks) else 1
 
 
+def _cmd_features(paths: MundsenAgentPaths, args: argparse.Namespace) -> int:
+    settings = parse_env_file(paths.runtime_config_file)
+    registry = builtin_feature_registry()
+    # Names only, so a feature whose requirements broke can still be disabled.
+    enabled = list(parse_enabled_features(settings.get("MUNDSEN_FEATURES", "")))
+    if args.action == "list":
+        for name in registry.names:
+            state = "on " if name in enabled else "off"
+            print(f"{state}  {name}: {registry.require(name).description}")
+        return 0
+    registry.require(args.name)
+    if (args.name in enabled) == (args.action == "enable"):
+        print(f"{args.name} is already {'on' if args.name in enabled else 'off'}.")
+        return 0
+    if args.action == "enable":
+        enabled.append(args.name)
+    else:
+        enabled.remove(args.name)
+    value = ",".join(enabled)
+    # Validate the result first, so a bad choice cannot stop the bridge.
+    FeatureSet(paths, RuntimeSettings({**settings, "MUNDSEN_FEATURES": value}))
+    set_runtime_value(paths, "MUNDSEN_FEATURES", value)
+    print(
+        f"{args.name} is {'on' if args.action == 'enable' else 'off'} after "
+        "`mundsen-agent service restart`."
+    )
+    return 0
+
+
+def _cmd_memory(paths: MundsenAgentPaths, args: argparse.Namespace) -> int:
+    hits = search_memory(paths, " ".join(args.query), limit=args.limit)
+    if not hits:
+        print("No matching notes.")
+    for hit in hits:
+        print(f"{hit.source} ({hit.date or 'undated'}): {hit.text}")
+    return 0
+
+
 def _cmd_logs(paths: MundsenAgentPaths, args: argparse.Namespace) -> int:
     events = read_audit_events(
         paths.audit_log_file,
@@ -599,6 +652,19 @@ def build_parser() -> argparse.ArgumentParser:
     training.add_argument("path", nargs="?", default="")
     training.add_argument("--json", action="store_true")
 
+    features = subparsers.add_parser(
+        "features", help="list, enable, or disable optional features"
+    )
+    features.add_argument(
+        "action", nargs="?", choices=("list", "enable", "disable"), default="list"
+    )
+    features.add_argument("name", nargs="?", default="")
+
+    memory = subparsers.add_parser("memory", help="search your own notes locally")
+    memory.add_argument("action", choices=("search",))
+    memory.add_argument("query", nargs="+")
+    memory.add_argument("--limit", type=int, default=5)
+
     logs = subparsers.add_parser("logs", help="show local operational metadata")
     logs.add_argument("--limit", type=int, default=100)
     logs.add_argument("--source", default="")
@@ -652,6 +718,12 @@ def main(argv: list[str] | None = None) -> int:
             if args.action == "import" and not args.path:
                 parser.error("training import requires an absolute export.xml path")
             return _cmd_training(paths, args)
+        if args.command == "features":
+            if args.action != "list" and not args.name:
+                parser.error(f"features {args.action} requires a feature name")
+            return _cmd_features(paths, args)
+        if args.command == "memory":
+            return _cmd_memory(paths, args)
         if args.command == "logs":
             return _cmd_logs(paths, args)
         if args.command == "support-bundle":

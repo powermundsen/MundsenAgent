@@ -235,7 +235,7 @@ class TestAgentRouter(unittest.TestCase):
             codex=codex,
             state_store=self.store,
             audit=self.audit,
-            context_provider=lambda: "profile context",
+            context_provider=lambda message: "profile context",
         )
 
         router.route("Hei")

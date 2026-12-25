@@ -14,9 +14,13 @@ from mundsen_agent.features import FeatureSet
 from mundsen_agent.instance import InstanceConfigurationError, load_instance
 from mundsen_agent.module_system import ModuleManager
 from mundsen_agent.paths import MundsenAgentPaths
+from mundsen_agent.reminders import ReminderError, load_reminders
 from mundsen_agent.release import ReleaseError, verify_installed_release
 from mundsen_agent.service import ServiceError, ServiceManager
 from mundsen_agent.skills import skill_discovery_is_current
+
+PERSONAL_CHECKS = frozenset({"notes", "reminders"})
+"""Checks of the owner's own files. They say nothing about a release."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,6 +85,19 @@ def run_health_checks(
                 "notes",
                 not problems,
                 "; ".join(problems) if problems else "private and readable",
+            )
+        )
+        try:
+            _, line_problems = load_reminders(paths.instance_dir / "reminders.md")
+        except (ReminderError, OSError) as exc:
+            line_problems = [
+                str(exc) if isinstance(exc, ReminderError) else "unreadable file"
+            ]
+        checks.append(
+            HealthCheck(
+                "reminders",
+                not line_problems,
+                "; ".join(line_problems[:5]) if line_problems else "valid",
             )
         )
     skills_ok = skill_discovery_is_current(paths)

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from threading import Event, RLock
 import re
 import time
@@ -76,7 +76,8 @@ class AgentRouter:
         audit: AuditLogger,
         preferred_agent: str = "auto",
         language: str = "nb",
-        context_provider: Callable[[], str] | None = None,
+        context_provider: Callable[[str], str] | None = None,
+        local_commands: Mapping[str, Callable[[str], str]] | None = None,
         extended_commands: bool = False,
         version_text: str = "",
         claude_model_aliases: dict[str, str] | None = None,
@@ -90,6 +91,7 @@ class AgentRouter:
         self.audit = audit
         self.language = language
         self.context_provider = context_provider
+        self.local_commands = dict(local_commands or {})
         self.extended_commands = extended_commands
         self.version_text = version_text.strip()
         self.claude_model_aliases = dict(claude_model_aliases or {})
@@ -123,6 +125,8 @@ class AgentRouter:
         if not parts:
             return None
         command = parts[0].lower()
+        if command in self.local_commands:
+            return self.local_commands[command](parts[1] if len(parts) == 2 else "")
         with self._lock:
             if command in {"/new", "/stop"}:
                 self.state.claude_session_id = ""
@@ -271,7 +275,7 @@ class AgentRouter:
         with self._lock:
             routed_message = message
             if self.context_provider is not None:
-                context = self.context_provider().strip()
+                context = self.context_provider(message).strip()
                 if context:
                     routed_message = f"{context}\n\n<owner_message>\n{message}\n</owner_message>"
             mode = self.state.mode

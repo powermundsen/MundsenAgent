@@ -56,6 +56,17 @@ bare transkripsjonen til agenten. `inline-visualizations` lagrer genererte SVG-
 eller Mermaid-filer i samme midlertidige stateområde og sletter dem etter
 levering. Ingen av funksjonene er aktive som standard.
 
+Når `memory-search` aktiveres, sendes inntil tre korte utdrag fra eldre notater
+sammen med meldingen til den valgte agentleverandøren, også ved fallback til
+den andre. Selve søket er lokalt og lagrer ingen indeks. Meldinger og svar
+gjennomsøkes ikke.
+
+Agenten får også vite hvilke valgfrie funksjoner som er på, slik at den ikke
+lover noe som er av. Den får ikke verdiene i konfigurasjonen.
+
+Status for påminnelser (varslet, utsatt eller ferdig) ligger lokalt med en
+avledet kode og datoer, uten teksten i påminnelsen.
+
 ## Lokal lagring
 
 Den portable installasjonen samler alle Mundsen Agent-data under katalogen brukeren
@@ -125,5 +136,9 @@ Før commit og release skal repo og historikk skannes for:
 - hostnavn, private domener, interne IP-er og enhetsnavn
 - tokens, passord, OAuth-data og credential-bærende URL-er
 - samtaler, minner, vedlegg og logger
+
+Skann av filer ser ikke commit-metadata. Kjør derfor også
+`python3 installer/privacy-scan.py --commits origin/main..HEAD`, som kontrollerer
+forfatter, committer og melding for private e-postadresser.
 
 Automatisk skann erstatter ikke manuell gjennomgang.

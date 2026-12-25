@@ -125,7 +125,8 @@ Runtimekonfigurasjon valideres før bridge starter.
 4. Vanlige meldinger lagres på disk før Telegram-offset oppdateres.
 5. En avbrytbar FIFO-arbeider gjenopptar usendte jobber etter restart.
 6. Router velger Claude eller Codex og injiserer en begrenset allowlist av
-   profil, åpne tråder, minne og påminnelser.
+   profil, åpne tråder, minne og påminnelser. Hver del har reservert plass, og
+   en utrygg fil utelates uten å stoppe svaret.
 7. Responsen lagres før sending, deles i Telegram-kompatible biter og fortsetter
    fra neste usendte tekstbit eller visualiseringsartefakt ved sendefeil.
 8. Et gjentatt typing-signal viser aktivitet under lange agentkall.

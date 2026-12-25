@@ -20,6 +20,19 @@ kompatibilitetsbrudd. `release-manifest.json` er den maskinlesbare kontrakten.
 
 ### Added
 
+- `docs/getting-started.md`: kort vei fra fersk klone til egen assistent, med
+  oversikt over hva som er på, av og ikke bygget.
+- Valgfri feature `memory-search` og kommandoen `mundsen-agent memory search`.
+  Søket er lokalt, uten indeks.
+- Rolig tid for planlagte varsler (`MUNDSEN_QUIET_HOURS`). Connectorer kan
+  merke et varsel med `module:urgent:id`.
+- `/done` og `/snooze` for påminnelser, og valgfri oppfølging etter forfall
+  (`MUNDSEN_REMINDER_FOLLOWUPS`).
+- `mundsen-agent features` viser, slår på og slår av valgfrie funksjoner.
+- Setup spør om søk, vedlegg, rolig tid og oppfølging. Enter beholder av.
+- Agenten får vite hvilke valgfrie funksjoner som er på.
+- `installer/privacy-scan.py --commits` kontrollerer commit-metadata.
+
 - Avskrudd feature-register med deklarerte avhengigheter og påkrevde
   innstillinger. Ukjente eller ufullstendige featurevalg stopper ved oppstart.
 - Valgfrie private Telegram-vedlegg med størrelsesgrense, genererte filnavn,
@@ -87,6 +100,10 @@ kompatibilitetsbrudd. `release-manifest.json` er den maskinlesbare kontrakten.
 
 ### Fixed
 
+- Én ugyldig linje i `reminders.md` stopper ikke lenger de andre påminnelsene,
+  og en utrygg påminnelsesfil stopper ikke andre varsler. `mundsen-agent health`
+  viser linjen. Feil i egne notater blokkerer ikke oppgradering eller rollback.
+
 - Et nytt notat stopper ikke lenger alle senere svar. Filer agentene lager blir
   private, og én utrygg eller ødelagt notatfil blir utelatt og navngitt i
   stedet for å avbryte svaret. `mundsen-agent health` viser årsaken.
@@ -116,6 +133,9 @@ kompatibilitetsbrudd. `release-manifest.json` er den maskinlesbare kontrakten.
 - Supportpakker utelater secrets, config, samtaler og rå helse-/treningsdata.
 
 ### Migration
+
+- Rolig tid 22 til 08 gjelder også når `MUNDSEN_QUIET_HOURS` mangler. Sett
+  `off` for å beholde varsler om natten.
 
 - Ingen automatiske migreringer. Eksisterende runtime får ikke nye features
   eller moduler før eieren legger dem til i `runtime.env`. Nye instanser får en

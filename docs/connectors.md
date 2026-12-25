@@ -44,6 +44,11 @@ connector ack module:key
 - `ack` persisterer at ett varsel er levert. Connectoren skal deretter ikke
   returnere det samme varselet på nytt.
 
+Varsler holdes igjen i rolig tid og hentes på nytt etterpå, så lenge
+connectoren fortsatt returnerer dem. Bruk en nøkkel på formen
+`module:urgent:id` for noe som må frem med en gang, for eksempel en
+vannlekkasje.
+
 Varsling er av selv når modulen er aktiv. Det må slås på per connector:
 
 ```dotenv

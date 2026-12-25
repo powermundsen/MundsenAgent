@@ -6,12 +6,15 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from mundsen_agent.config import parse_env_file
 from mundsen_agent.instance import InstanceSettings, load_instance
 from mundsen_agent.paths import MundsenAgentPaths
 from mundsen_agent.setup import (
+    ask_optional_choices,
     configure_telegram,
     create_instance,
     detect_private_chat_id,
+    set_runtime_value,
 )
 
 
@@ -182,6 +185,38 @@ class TestSetup(unittest.TestCase):
         with self.assertRaises(ValueError):
             create_instance(self.paths, invalid)
         self.assertFalse((self.paths.instance_dir / "instance.yaml").exists())
+
+    def test_enter_keeps_every_optional_part_off(self) -> None:
+        choices = ask_optional_choices(lambda prompt: "")
+
+        self.assertEqual(choices["MUNDSEN_FEATURES"], "")
+        self.assertEqual(choices["MUNDSEN_QUIET_HOURS"], "22-08")
+        self.assertEqual(choices["MUNDSEN_REMINDER_FOLLOWUPS"], "0")
+
+    def test_choices_are_validated_and_written_once(self) -> None:
+        answers = iter(["y", "ja", "night", "23-07", "9", "2"])
+        choices = ask_optional_choices(lambda prompt: next(answers))
+        create_instance(self.paths, self.settings, choices=choices)
+        create_instance(self.paths, self.settings)
+
+        values = parse_env_file(self.paths.runtime_config_file)
+        self.assertEqual(values["MUNDSEN_FEATURES"], "memory-search,attachments")
+        self.assertEqual(values["MUNDSEN_QUIET_HOURS"], "23-07")
+        self.assertEqual(values["MUNDSEN_REMINDER_FOLLOWUPS"], "2")
+        self.assertEqual(values["MUNDSEN_UPDATE_CHECK"], "1")
+
+    def test_changing_one_setting_keeps_the_rest_of_the_file(self) -> None:
+        create_instance(self.paths, self.settings)
+        target = self.paths.runtime_config_file
+        target.write_text("# mine\nA=1\nMUNDSEN_FEATURES=\nB=2\n", encoding="utf-8")
+
+        set_runtime_value(self.paths, "MUNDSEN_FEATURES", "attachments")
+
+        self.assertEqual(
+            target.read_text(encoding="utf-8"),
+            "# mine\nA=1\nMUNDSEN_FEATURES=attachments\nB=2\n",
+        )
+        self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o600)
 
 
 if __name__ == "__main__":

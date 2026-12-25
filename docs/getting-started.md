@@ -1,0 +1,115 @@
+# Fra fersk klone til egen assistent
+
+Dette er den korte veien. Du får en assistent i Telegram som kjører på din egen
+maskin, husker det du forteller den og bruker abonnementet du allerede har.
+Den starter helt tom. Alt den vet om deg, kommer fra deg.
+
+> **Les dette først.** Det finnes ingen ferdig utgivelse ennå. Installasjonen er
+> testet med simulerte leverandører, men ikke fra start til slutt med ekte
+> innlogging på en ren maskin. Bruk en egen lokal bruker eller en virtuell
+> maskin, ikke en konto med viktige filer.
+
+## Dette trenger du
+
+- macOS eller Linux med minst 1,5 GiB ledig plass
+- et Claude- eller ChatGPT-abonnement, gjerne begge
+- Telegram på telefonen
+
+Du trenger ingen API-nøkkel, og ingenting faktureres per melding.
+
+## 1. Hent koden og start installasjonen
+
+```sh
+git clone https://github.com/powermundsen/MundsenAgent.git "$HOME/MundsenAgent-source"
+bash "$HOME/MundsenAgent-source/installer/install.sh" "$HOME/MundsenAgent"
+```
+
+Den første mappen er kildekode. Den andre er din private assistent. Hold dem
+adskilt, og legg aldri den private mappen i et offentlig repo.
+
+## 2. Svar på spørsmålene
+
+| Spørsmål | Råd |
+|---|---|
+| Navn, språk, tidssone og tone | Velg det du vil. Tidssonen styrer påminnelsene |
+| Søk i eldre notater | Nyttig etter noen uker. Inntil tre korte utdrag følger da med meldingen til Claude eller OpenAI |
+| Bilder og dokumenter | Slå på hvis assistenten skal kunne lese det du sender |
+| Rolig tid | Standard er 22 til 08. Påminnelser venter til den er over |
+| Oppfølging | Hvor mange ganger du vil bli minnet på nytt til du sier at noe er gjort. 0 er av |
+| Telegram-bot | Lag en ny hos `@BotFather`, og lim inn tokenet når du blir spurt. Det vises ikke |
+| Innlogging | Logg inn med ditt eget abonnement i nettleseren |
+
+Trykk Enter for å beholde standardvalget. Alt valgfritt er da av.
+
+## 3. Bli kjent
+
+Assistenten åpner med en samtale, ikke et skjema. Den spør hva du heter, hvordan
+du vil ha svar, hva du trenger hjelp til og hva den skal holde seg unna. Skriv
+`/skip` for å hoppe over. Svarene lagres som vanlige tekstfiler i
+`instance/`, og du kan lese, rette og slette dem når du vil.
+
+## 4. Sjekk at alt virker
+
+```sh
+"$HOME/MundsenAgent/bin/mundsen-agent" health --network
+```
+
+Prøv deretter dette i Telegram:
+
+1. «Husk at jeg liker korte svar.»
+2. «Minn meg på å vanne plantene i morgen.»
+3. `/new`, og så «Hva vet du om meg?»
+
+Svaret på den siste skal bygge på det du nettopp sa.
+
+## Hva den kan
+
+| Evne | Status | Slik får du den |
+|---|---|---|
+| Samtale i Telegram, bytte mellom Claude og Codex | På | `/claude`, `/codex`, `/auto` |
+| Huske profil, åpne tråder og dagens notater | På | Fortell den det |
+| Påminnelser på dato | På | «Minn meg på …». De har dato, ikke klokkeslett |
+| `/done` og `/snooze` på påminnelser | På | `/snooze 3` venter tre dager |
+| Rolig tid | På, 22 til 08 | `MUNDSEN_QUIET_HOURS` |
+| Oppfølging til noe er gjort | Av | `MUNDSEN_REMINDER_FOLLOWUPS=2` |
+| Søk i eldre notater | Av | `features enable memory-search` |
+| Bilder og dokumenter | Av | `features enable attachments` |
+| Fremdrift under lange svar | Av | `features enable live-progress` |
+| Egne oppskrifter for faste oppgaver | Klar | Legg en skill i `instance/skills/<navn>/SKILL.md` og start tjenesten på nytt |
+| Analyse av trening fra Apple Health | Av | [local-health](local-health.md) |
+| Talemeldinger | Krever eget program | [features](features.md) |
+| Kalender, morgenbrief, smarthus og overvåking | Krever eget program | [connectors](connectors.md). Bare tilkoblingspunktet er med |
+| E-post, nettsøk, kjøp og meldinger til andre | Ikke bygget | |
+| Lokale språkmodeller | Ikke bygget | |
+
+Kommandoen for å slå på noe er for eksempel:
+
+```sh
+"$HOME/MundsenAgent/bin/mundsen-agent" features
+"$HOME/MundsenAgent/bin/mundsen-agent" features enable memory-search
+"$HOME/MundsenAgent/bin/mundsen-agent" service restart
+```
+
+Innstillinger med store bokstaver endres i `config/runtime.env`.
+
+## Hva som er privat
+
+Notatene blir liggende på maskinen din. Meldingene dine går gjennom Telegram,
+og meldingen pluss relevante notater sendes til Claude eller OpenAI når
+assistenten svarer. Prosjektet har ingen server og får ingen kopi.
+
+Claude når bare notatmappen og vedlegg du sender. Codex har en videre lesetilgang.
+Les [verktøygrensen](../SECURITY.md#verktøygrense-per-agent) før du velger, og
+[personvern](../PRIVACY.md) for hele dataflyten.
+
+## Når noe ikke virker
+
+| Problem | Prøv |
+|---|---|
+| Ingen svar | `mundsen-agent health`, så `mundsen-agent service restart` |
+| «Agenten må logges inn på nytt» | `mundsen-agent auth all` |
+| Den har glemt noe | `mundsen-agent memory search <ord>` viser hva som er lagret |
+| `health` klager på et notat | Filen kan leses av andre. Kjør `chmod 600` på den |
+| En påminnelse kom ikke | `mundsen-agent health` viser linjer den ikke forstår |
+
+`mundsen-agent` ligger i `bin/` i den private mappen.

@@ -111,6 +111,7 @@ class TelegramBridge:
         ] | None = None,
         scheduled_delivered: Callable[[str], None] | None = None,
         scheduler_interval_seconds: float = 300.0,
+        hold_notification: Callable[[str], bool] | None = None,
         attachment_processor: AttachmentProcessor | None = None,
         visualization_renderer: VisualizationRenderer | None = None,
         live_progress: bool = False,
@@ -132,6 +133,7 @@ class TelegramBridge:
         self.typing_interval_seconds = typing_interval_seconds
         self.scheduled_notifications = scheduled_notifications
         self.scheduled_delivered = scheduled_delivered
+        self.hold_notification = hold_notification
         self.scheduler_interval_seconds = scheduler_interval_seconds
         self.attachment_processor = attachment_processor
         self.visualization_renderer = visualization_renderer
@@ -602,6 +604,11 @@ class TelegramBridge:
             )
             return
         for notification in notifications:
+            if self.hold_notification is not None and self.hold_notification(
+                notification.key
+            ):
+                # Not marked as delivered, so it is offered again later.
+                continue
             try:
                 self._send_markdown(self.allowed_chat_id, notification.text)
             except TelegramError as exc:
