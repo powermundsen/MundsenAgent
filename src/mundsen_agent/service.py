@@ -65,9 +65,26 @@ def _systemd_quote(value: str) -> str:
     return f'"{escaped}"'
 
 
+def systemd_unit(paths: MundsenAgentPaths) -> str:
+    suffix = service_name(paths).removeprefix(SERVICE_NAME).lstrip(".")
+    return f"mundsen-agent-{suffix}.service" if suffix else "mundsen-agent.service"
+
+
+def service_name(paths: MundsenAgentPaths) -> str:
+    """A second instance names itself in ``config/service-suffix``."""
+
+    try:
+        suffix = (paths.config_dir / "service-suffix").read_text(encoding="utf-8").strip()
+    except OSError:
+        return SERVICE_NAME
+    if not suffix.isascii() or not suffix.isalnum() or len(suffix) > 20:
+        raise ServiceError("service-suffix must be letters and digits")
+    return f"{SERVICE_NAME}.{suffix.lower()}"
+
+
 def render_launch_agent(paths: MundsenAgentPaths) -> bytes:
     payload = {
-        "Label": SERVICE_NAME,
+        "Label": service_name(paths),
         "ProgramArguments": [
             str(paths.bin_dir / "mundsen-agent"),
             "service-run",
@@ -137,13 +154,13 @@ class ServiceManager:
     @property
     def source_file(self) -> Path:
         suffix = "plist" if self.kind == "launchd" else "service"
-        return self.paths.service_dir / f"{SERVICE_NAME}.{suffix}"
+        return self.paths.service_dir / f"{service_name(self.paths)}.{suffix}"
 
     @property
     def registration_file(self) -> Path:
         if self.kind == "launchd":
-            return self.user_home / "Library" / "LaunchAgents" / f"{SERVICE_NAME}.plist"
-        return self.user_home / ".config" / "systemd" / "user" / "mundsen-agent.service"
+            return self.user_home / "Library" / "LaunchAgents" / f"{service_name(self.paths)}.plist"
+        return self.user_home / ".config" / "systemd" / "user" / systemd_unit(self.paths)
 
     def _run(self, command: list[str]) -> subprocess.CompletedProcess[str]:
         return self.runner(
@@ -181,7 +198,7 @@ class ServiceManager:
             if reload_result.returncode != 0:
                 raise ServiceError("systemd user manager is not available")
             result = self._run(
-                ["systemctl", "--user", "enable", "--now", "mundsen-agent.service"]
+                ["systemctl", "--user", "enable", "--now", systemd_unit(self.paths)]
             )
         if result.returncode != 0:
             raise ServiceError(f"{self.kind} could not start Mundsen Agent")
@@ -198,7 +215,7 @@ class ServiceManager:
                 ]
             )
         else:
-            self._run(["systemctl", "--user", "stop", "mundsen-agent.service"])
+            self._run(["systemctl", "--user", "stop", systemd_unit(self.paths)])
 
     def start(self) -> ServiceStatus:
         if not self.registration_file.exists():
@@ -216,7 +233,7 @@ class ServiceManager:
                 raise ServiceError("launchd could not start Mundsen Agent")
         else:
             result = self._run(
-                ["systemctl", "--user", "start", "mundsen-agent.service"]
+                ["systemctl", "--user", "start", systemd_unit(self.paths)]
             )
             if result.returncode != 0:
                 raise ServiceError("systemd could not start Mundsen Agent")
@@ -224,14 +241,14 @@ class ServiceManager:
 
     def restart(self) -> ServiceStatus:
         if self.kind == "launchd":
-            target = f"gui/{os.getuid()}/{SERVICE_NAME}"
+            target = f"gui/{os.getuid()}/{service_name(self.paths)}"
             result = self._run(["launchctl", "kickstart", "-k", target])
             if result.returncode != 0:
                 self.stop()
                 return self.start()
         else:
             result = self._run(
-                ["systemctl", "--user", "restart", "mundsen-agent.service"]
+                ["systemctl", "--user", "restart", systemd_unit(self.paths)]
             )
             if result.returncode != 0:
                 raise ServiceError("systemd could not restart Mundsen Agent")
@@ -243,11 +260,11 @@ class ServiceManager:
             return ServiceStatus(self.kind, False, False)
         if self.kind == "launchd":
             result = self._run(
-                ["launchctl", "print", f"gui/{os.getuid()}/{SERVICE_NAME}"]
+                ["launchctl", "print", f"gui/{os.getuid()}/{service_name(self.paths)}"]
             )
         else:
             result = self._run(
-                ["systemctl", "--user", "is-active", "--quiet", "mundsen-agent.service"]
+                ["systemctl", "--user", "is-active", "--quiet", systemd_unit(self.paths)]
             )
         return ServiceStatus(self.kind, True, result.returncode == 0)
 
@@ -255,5 +272,5 @@ class ServiceManager:
         self.stop()
         self.registration_file.unlink(missing_ok=True)
         if self.kind == "systemd":
-            self._run(["systemctl", "--user", "disable", "mundsen-agent.service"])
+            self._run(["systemctl", "--user", "disable", systemd_unit(self.paths)])
             self._run(["systemctl", "--user", "daemon-reload"])

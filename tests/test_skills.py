@@ -60,12 +60,13 @@ class TestSkillDiscovery(unittest.TestCase):
         with self.assertRaisesRegex(SkillError, "occupied"):
             sync_skill_discovery(self.paths)
 
-    def test_duplicate_core_and_private_skill_names_are_rejected(self) -> None:
+    def test_private_skill_cannot_replace_or_break_a_core_skill(self) -> None:
         duplicate = self.paths.instance_dir / "skills" / "core-check"
         duplicate.mkdir()
         (duplicate / "SKILL.md").write_text("---\ndescription: duplicate\n---\n")
-        with self.assertRaisesRegex(SkillError, "duplicate"):
-            sync_skill_discovery(self.paths)
+        result = sync_skill_discovery(self.paths)
+        linked = result.claude_directory / "core-check"
+        self.assertNotEqual(linked.resolve(), duplicate.resolve())
 
 
 if __name__ == "__main__":

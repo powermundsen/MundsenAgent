@@ -31,4 +31,4 @@ Mundsen Agent. Do not search for, infer, or claim access to raw health records.
 - Do not expose database paths, import identifiers, or other internal details.
 
 If local-health is disabled or has no imported data, explain that briefly and
-point the user to `mundsen training import /absolute/path/to/export.xml`.
+point the user to `mundsen-agent training import /absolute/path/to/export.xml`.

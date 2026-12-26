@@ -80,6 +80,10 @@ def builtin_feature_registry() -> FeatureRegistry:
             "Inject the owner-editable AUTONOMY.md policy on each provider turn.",
         ),
         FeatureSpec(
+            "memory-search",
+            "Attach up to three matching older notes to each message.",
+        ),
+        FeatureSpec(
             "circuit-breaker",
             "Temporarily skip a repeatedly failing provider in auto mode.",
         ),
@@ -113,7 +117,7 @@ def parse_model_aliases(value: str, *, setting: str) -> dict[str, str]:
     reserved = {
         "auto", "claude", "codex", "gpt", "new", "kill", "stop", "status",
         "version", "versions", "rollback", "models", "powerup", "think",
-        "minimal", "low", "medium", "high", "xhigh",
+        "minimal", "low", "medium", "high", "xhigh", "done", "snooze",
     }
     for raw_pair in value.split(","):
         if "=" not in raw_pair:

@@ -1,64 +1,69 @@
-# Lokal helse og treningsanalyse
+# Local health and training analysis
 
-`local-health` er en valgfri modul for treningstrender uten Splunk, server eller
-betalbar API. Modulen er av som standard.
+`local-health` is an optional module for training trends without a server or a
+paid API. The module is off by default.
 
-## Dataflyt
+## Data flow
 
-1. Brukeren eksporterer Apple Health-data fra Helse-appen på iPhone.
-2. `export.zip` pakkes ut lokalt, og `export.xml` gis eksplisitt til Mundsen Agent.
-3. Mundsen Agent streamer utvalgte workouts og numeriske målinger til privat SQLite.
-4. Modulen skriver `training-summary.md` og `training-summary.json` med modus
-   `0600` under modulens private statekatalog.
-5. Bare Markdown-sammendraget legges i agentkonteksten. Rå XML, SQLite og
-   import-ID sendes ikke til Claude eller OpenAI.
+1. You export Apple Health data from the Health app on your iPhone.
+2. You unpack `export.zip` locally and hand `export.xml` explicitly to Mundsen
+   Agent.
+3. Mundsen Agent streams selected workouts and numeric measurements into a
+   private SQLite database.
+4. The module writes `training-summary.md` and `training-summary.json` with mode
+   `0600` in the module's private state directory.
+5. Only the Markdown summary is added to agent context. Raw XML, SQLite and
+   import IDs are not sent to Claude or OpenAI.
 
-Eksportfilen endres eller slettes aldri av Mundsen Agent. Importen dedupliserer både
-hele eksportfiler og individuelle events.
+Mundsen Agent never changes or deletes the export file. The import deduplicates
+both whole export files and individual events.
 
-## Aktivering
+## Enabling
 
-Legg modulen inn i `config/runtime.env`:
+Add the module to `config/runtime.env`:
 
 ```dotenv
 MUNDSEN_MODULES=local-health
 ```
 
-Restart deretter tjenesten og kontroller status:
+If other modules are already listed, separate them with commas. Then restart the
+service and check the status:
 
 ```sh
 mundsen-agent service restart
 mundsen-agent training status
 ```
 
-Aktivering er et eksplisitt samtykke til at det genererte sammendraget kan
-sendes til valgt agentleverandør når assistenten svarer. Deaktivering gjøres ved
-å fjerne `local-health` fra `MUNDSEN_MODULES` og restarte tjenesten. Lokale data
-slettes ikke automatisk.
+Enabling is explicit consent that the generated summary may be sent to the
+chosen agent provider when the assistant answers. To disable, remove
+`local-health` from `MUNDSEN_MODULES` and restart the service. Local data is not
+deleted automatically.
 
-## Import og sammendrag
+## Import and summary
 
 ```sh
-mundsen-agent training import /absolutt/sti/til/export.xml
+mundsen-agent training import /absolute/path/to/export.xml
 mundsen-agent training summarize
 mundsen-agent training status
 ```
 
-Import krever en absolutt, vanlig fil. Symlinker, ugyldig XML, omvendte
-tidsintervaller og eksport over størrelsesgrensen avvises. Databasen inneholder
-workouts og et begrenset sett numeriske Health-målinger som aktivitet,
-distanse, puls, HRV, hvilepuls, steg, kroppsmasse og VO2 max.
+Import requires an absolute, regular file. Symlinks, invalid XML, reversed time
+intervals and exports over the size limit (8 GiB) are rejected. The database
+holds workouts and a limited set of numeric Health measurements: active energy,
+exercise time, walking, running and cycling distance, heart rate, HRV, resting
+heart rate, steps, body mass and VO2 max.
 
-## Agentanalyse
+## Agent analysis
 
-Den medfølgende `training-analysis`-skillen bruker bare
-`<mundsen_agent_module_context>`. Den skiller observasjon fra tolkning, sier fra om
-manglende data og behandler puls, HRV, hvilepuls, VO2 max og kroppsmasse som
-trender, ikke diagnoser.
+The bundled `training-analysis` skill uses only
+`<mundsen_agent_module_context>`. It separates observation from interpretation,
+says when data is missing and treats heart rate, HRV, resting heart rate, VO2
+max and body mass as trends, not diagnoses.
 
-## Backup og sletting
+## Backup and deletion
 
-Helsemodulens database og sammendrag inngår ikke i en Mundsen Agent-release eller
-supportpakke. Brukeren må selv velge eventuell kryptert lokal backup. Full
-sletting er en eksplisitt handling mot modulens private statekatalog og skjer
-aldri ved vanlig avinstallasjon eller deaktivering.
+The health module's database and summaries are not part of a Mundsen Agent
+release, instance backup or support bundle. Any encrypted local backup of them
+is your own choice. Full deletion is an explicit action on the module's private
+state directory (`state/modules/local-health/`) and never happens on ordinary
+uninstall or disabling.

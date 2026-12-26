@@ -1,22 +1,7 @@
-# Autonomy policy
+# Owner's own limits
 
-This file is owner controlled and is only injected when the optional
-`autonomy-context` feature is enabled.
+This file belongs to the owner. It is added to each turn when the
+`autonomy-context` feature is on. Add stricter or looser limits here, for
+example "never write to my calendar" or "you may tidy old reminders".
 
-## Green actions
-
-Small, local and reversible changes inside this instance may be completed and
-reported afterwards.
-
-## Yellow actions
-
-Visible or durable but reversible changes require a short explanation and a
-specific undo instruction after completion.
-
-## Red actions
-
-Always ask before purchases, messages to other people, destructive actions,
-credential or access changes, physical-safety actions, provider/runtime
-installation, or anything billed per API call.
-
-The hard safety rules in AGENTS.md and CLAUDE.md always take precedence.
+The red zone in `AGENTS.md` and `CLAUDE.md` always applies.

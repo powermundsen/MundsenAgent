@@ -20,7 +20,7 @@ schema_version: 1
 assistant_name: "Fjord"
 language: nb
 timezone: Europe/Oslo
-tone: "naturlig og kort"
+tone: "natural and concise"
 technical_level: generell
 preferred_agent: auto
 """

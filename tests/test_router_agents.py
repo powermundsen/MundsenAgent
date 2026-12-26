@@ -78,7 +78,7 @@ class TestAgentAdapters(unittest.TestCase):
                     {
                         "type": "result",
                         "session_id": "session-1",
-                        "result": "Hei",
+                        "result": "Hello",
                         "usage": {"input_tokens": 3, "output_tokens": 2},
                     }
                 ),
@@ -94,7 +94,7 @@ class TestAgentAdapters(unittest.TestCase):
         self.assertEqual(kwargs["input_text"], "private message")
         self.assertIn("acceptEdits", command)
         self.assertTrue(response.success)
-        self.assertEqual(response.text, "Hei")
+        self.assertEqual(response.text, "Hello")
         self.assertEqual(response.session_id, "session-1")
 
     def test_codex_uses_workspace_sandbox_and_parses_last_message(self) -> None:
@@ -110,7 +110,7 @@ class TestAgentAdapters(unittest.TestCase):
                 json.dumps(
                     {
                         "type": "item.completed",
-                        "item": {"type": "agent_message", "text": "Svar"},
+                        "item": {"type": "agent_message", "text": "Answer"},
                     }
                 ),
                 json.dumps(
@@ -139,7 +139,7 @@ class TestAgentAdapters(unittest.TestCase):
         self.assertTrue(response.success)
         self.assertEqual(response.session_id, "thread-1")
         self.assertEqual(response.cached_input_tokens, 2)
-        self.assertEqual(response.text, "Svar")
+        self.assertEqual(response.text, "Answer")
 
     def test_provider_errors_are_categorized_without_returning_raw_text(self) -> None:
         runner = FakeRunner(

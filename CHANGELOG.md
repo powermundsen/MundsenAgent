@@ -1,176 +1,233 @@
-# Endringslogg
+# Changelog
 
-Alle vesentlige endringer dokumenteres her. Formatet følger prinsippene i
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), og versjoner følger
+All notable changes are documented here. The format follows the principles of
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-Hver release skal skille mellom funksjoner, sikkerhet, personvern, migrering og
-kompatibilitetsbrudd. `release-manifest.json` er den maskinlesbare kontrakten.
+Each release distinguishes between features, security, privacy, migration and
+breaking changes. `release-manifest.json` is the machine-readable contract.
 
 ## [Unreleased]
 
+### Security
+
+- The Claude session now contains only `Read`, `Edit`, `Write`, `Glob`, `Grep`
+  and `Skill`. Previously only `--allowedTools` was used, which pre-approves
+  tools without removing the others, so shell and network tools were still in
+  the tool list.
+- Claude's file tools are confined to the instance directory and temporary
+  attachments. Previously they could read `config/secrets.env` and write
+  elsewhere on disk.
+- Hooks, shell commands in skills and MCP servers are turned off in the Claude
+  session.
+
 ### Added
 
-- Avskrudd feature-register med deklarerte avhengigheter og påkrevde
-  innstillinger. Ukjente eller ufullstendige featurevalg stopper ved oppstart.
-- Valgfrie private Telegram-vedlegg med størrelsesgrense, genererte filnavn,
-  krasjtrygg levetid og opprydding etter svar eller kansellering.
-- Valgfri lokal tale-/lydtranskribering gjennom én eksplisitt executable som
-  kjøres uten shell og uten Mundsen Agent-secrets i miljøet.
-- Valgfri uttrekking av sikre SVG- og Mermaid-blokker til Telegram-dokumenter,
-  med valgfri lokal Mermaid-renderer og retryposisjon per artefakt.
-- Valgfri levende Telegram-progress, utvidede modell-/reasoningkommandoer,
-  ikke-utførende `/rollback`-plan, autonomikontekst og in-memory circuit breaker.
-- Registerbaserte, avskrudd lokale connectorer for kalender, morgenbrief,
-  observability og smarthjem. Den felles kontrakten gir bare kontekst, health
-  og eksplisitt aktivert varsling, ikke kontrollhandlinger.
-- Telegram-kommandoen `/stop` avbryter aktiv providerprosess, tømmer både
-  minne- og diskkøen og lukker Claude- og Codex-sesjonene uten resume.
-- Egen kapabilitetsgrense (`router/capabilities.py`) for provideragentene:
-  Claude får bare lokale filverktøy (`Read`, `Edit`, `Write`, `Glob`, `Grep`)
-  og Codex kjører bare i `read-only`/`workspace-write`-sandbox. Adapterne
-  validerer grensen ved konstruksjon, så en konfigurasjon med et verktøy eller
-  en sandbox som kan nå utenfor instansen feiler ved oppstart, ikke ved første
-  agentkall. Testet i `tests/test_capabilities.py`.
-- GitHub Actions-CI på macOS/Linux og Python 3.10/3.12/3.14, issue-/PR-maler,
-  `CODEOWNERS`, MIT-lisens og en releaseworkflow som bygger draft, laster opp
-  alle assets og først deretter publiserer.
-- Offentlig distribusjon fra én ny, sanitert rotcommit. Tidligere privat
-  utviklingshistorikk beholdes separat og eksponeres ikke.
-- Releaseartefakter med maskinlesbart manifest, samlet `SHA256SUMS` og en
-  sperre som krever eksplisitt bekreftet GitHub release immutability.
-- `mundsen-agent update check|download|install` for stabil GitHub Release-discovery,
-  manifestvisning, checksumverifisert nedlasting og kontrollert installasjon
-  gjennom eksisterende health-, backup- og rollbackflyt.
-- Ukentlig updatevarsel med berørte moduler, persondataeffekt og migreringer.
-  Sjekken installerer aldri automatisk.
-- Felles skill-discovery for Claude `.claude/skills/` og Codex
-  `.agents/skills/`, med én kanonisk kilde, administrerte symlinker,
-  kollisjonskontroll og health check.
-- Avskrudd modulgrensesnitt for konfigurasjon, planlagte lokale jobber,
-  agentkontekst, varsler og health check.
-- Valgfri `local-health`-modul med privat SQLite, streamingimport av Apple
-  Health XML, eventdeduplisering og lokale Markdown-/JSON-sammendrag.
-- Bundled `training-analysis`-skill med tydelig grense mellom
-  treningsrefleksjon og medisinsk rådgivning.
-- `mundsen-agent logs` for filtrert lokal driftsmetadata og `mundsen-agent support-bundle`
-  for en privat, sanitert diagnostikkpakke uten config eller helsedata.
-- Arbeidskopi- og historikkskann for private stier, credentials, private nett,
-  runtimefiler og reserverte private identifikatorer.
+- Build guide for non-developers, behaviour templates, starter skills,
+  scheduled and background jobs, Grok and Ollama options, handover to another
+  agent when a subscription runs out of quota, read-only calendar and mail
+  connectors, nightly instance backup and a system check.
+- `docs/getting-started.md`: the short path from a fresh clone to your own
+  assistant, with an overview of what is on, off and not built.
+- Optional feature `memory-search` and the command
+  `mundsen-agent memory search`. The search is local and keeps no index.
+- Quiet hours for scheduled notifications (`MUNDSEN_QUIET_HOURS`). Connectors
+  can mark a notification as `module:urgent:id`.
+- `/done` and `/snooze` for reminders, and optional follow-ups after the due
+  date (`MUNDSEN_REMINDER_FOLLOWUPS`).
+- `mundsen-agent features` lists, enables and disables optional features.
+- Setup asks about search, attachments, quiet hours and follow-ups. Enter keeps
+  them off.
+- The agent is told which optional features are on.
+- `installer/privacy-scan.py --commits` checks commit metadata.
+- Disabled-by-default feature registry with declared dependencies and required
+  settings. Unknown or incomplete feature choices stop startup.
+- Optional private Telegram attachments with a size limit, generated file
+  names, crash-safe lifetime and cleanup after a reply or cancellation.
+- Optional local speech and audio transcription through one explicit
+  executable that runs without a shell and without Mundsen Agent secrets in its
+  environment.
+- Optional extraction of safe SVG and Mermaid blocks into Telegram documents,
+  with an optional local Mermaid renderer and a retry position per artifact.
+- Optional live Telegram progress, extended model and reasoning commands, a
+  non-executing `/rollback` plan, autonomy context and an in-memory circuit
+  breaker.
+- Registry-based, disabled-by-default local connectors for calendar, morning
+  brief, observability and smart home. The shared contract provides only
+  context, health and explicitly enabled notifications, not control actions.
+- The Telegram command `/stop` cancels the active provider process, empties
+  both the memory and disk queue, and closes the agent sessions without resume.
+- A separate capability boundary (`router/capabilities.py`) for the provider
+  agents: Claude gets only local file tools and `Skill` (`Read`, `Edit`,
+  `Write`, `Glob`, `Grep`, `Skill`), and Codex runs only in a `read-only` or
+  `workspace-write` sandbox. The adapters validate the boundary at
+  construction, so a configuration with a tool or sandbox that can reach
+  outside the instance fails at startup instead of at the first agent call.
+  Tested in `tests/test_capabilities.py`.
+- GitHub Actions CI on macOS and Linux with Python 3.10, 3.12 and 3.14, issue
+  and pull request templates, `CODEOWNERS`, the MIT licence and a release
+  workflow that builds a draft, uploads all assets and only then publishes.
+- Public distribution from one new, sanitized root commit. Earlier private
+  development history is kept separately and is not exposed.
+- Release artifacts with a machine-readable manifest, a combined `SHA256SUMS`
+  and a gate that requires GitHub release immutability to be confirmed.
+- `mundsen-agent update check|download|install` for stable GitHub Release
+  discovery, manifest display, checksum-verified download and controlled
+  installation through the existing health, backup and rollback flow.
+- Weekly update notice with affected modules, personal-data impact and
+  migrations. The check never installs anything automatically.
+- Shared skill discovery for Claude `.claude/skills/` and Codex
+  `.agents/skills/`, with one canonical source, managed symlinks, collision
+  control and a health check.
+- Disabled-by-default module interface for configuration, scheduled local jobs,
+  agent context, notifications and health checks.
+- Optional `local-health` module with private SQLite, streaming import of Apple
+  Health XML, event deduplication and local Markdown and JSON summaries.
+- Bundled `training-analysis` skill with a clear line between training
+  reflection and medical advice.
+- `mundsen-agent logs` for filtered local operational metadata and
+  `mundsen-agent support-bundle` for a private, sanitized diagnostics package
+  without configuration or health data.
+- Working-copy and history scan for private paths, credentials, private
+  networks, runtime files and reserved private identifiers.
 
 ### Changed
 
-- Prosjektet er omdøpt fra utviklingsnavnet til Mundsen Agent før første støttede
-  release. Python-pakke, CLI, `MUNDSEN_*`-innstillinger, runtime-stier,
-  service-ID-er, releaseartefakter og standard update-repo bruker samme navn.
-- CI bruker pinned checkout v7.0.1, setup-python v7.0.0 og upload-artifact
-  v7.0.1, og tester nå også Python 3.14.
-- Modulopprettelse bruker nå et sentralt factoryregister i stedet for en
-  hardkodet navnesjekk, slik at nye integrasjoner får samme aktiverings- og
-  health-grense.
-- Setup oppretter en inaktiv `AUTONOMY.md`-mal og alle valgfrie
-  konfigurasjonsfelt med tom eller avskrudd standard.
-- Lokal JSONL-audit roteres ved 5 MiB og beholder fem private segmenter.
-- Supportpakker krever en ny absolutt fil i en eksisterende katalog og endrer
-  aldri rettighetene på katalogen brukeren valgte.
-- GitHub asset-redirects er allowlistet, og Authorization-header fjernes før
-  nedlasting fra GitHubs separate assetdomene.
+- Fixed bot messages are English only. The assistant's own answers follow the
+  `language` set in `instance.yaml`.
+- The Telegram commands are named `/background`, `/jobs`, `/check`, `/backup`,
+  `/skill`, `/suggestions` and `/local`.
+- `init-instance --language` defaults to `en`.
+- The build guide is named `BUILD.md`, and the documentation is in English.
+- The project was renamed from its development name to Mundsen Agent before the
+  first supported release. The Python package, CLI, `MUNDSEN_*` settings,
+  runtime paths, service IDs, release artifacts and default update repository
+  use the same name.
+- CI uses pinned checkout v7.0.1, setup-python v7.0.0 and upload-artifact
+  v7.0.1, and now also tests Python 3.14.
+- Module creation uses a central factory registry instead of a hard-coded name
+  check, so new integrations get the same activation and health boundary.
+- Setup creates an inactive `AUTONOMY.md` template and all optional
+  configuration fields with an empty or disabled default.
+- The local JSONL audit rotates at 5 MiB and keeps five private segments.
+- Support bundles require a new absolute file in an existing directory and
+  never change the permissions of the directory you chose.
+- GitHub asset redirects are allowlisted, and the Authorization header is
+  removed before downloading from GitHub's separate asset domain.
 
 ### Fixed
 
-- `install.sh` sammenligner nå en gjenoppbygd payload mot en allerede
-  installert utgivelse med samme versjonsnummer via innholdshash
-  (`release.payload_matches_release`). En omkjøring med endret kode under
-  samme versjon feiler tydelig i stedet for å beholde den gamle utgivelsen
-  stille. En uendret payload installeres fortsatt på nytt uten feil.
-- `mundsen-agent training` uten underkommando velger nå `status` som dokumentert.
-- Nedlastede releasearkiv checksumverifiseres før kommandoen omtaler dem som
-  verifisert.
+- One invalid line in `reminders.md` no longer stops the other reminders, and
+  an unsafe reminder file does not stop other notifications.
+  `mundsen-agent health` shows the line. Errors in your own notes do not block
+  upgrade or rollback.
+- A new note no longer stops all later replies. Files created by the agents
+  become private, and one unsafe or damaged note file is left out and named
+  instead of aborting the reply. `mundsen-agent health` shows the reason.
+- A long long-term memory no longer pushes out open threads and reminders. Each
+  part of the context has its own share.
+- Messages show the correct command, `mundsen-agent`.
+- `install.sh` now compares a rebuilt payload with an already installed release
+  of the same version number by content hash
+  (`release.payload_matches_release`). Rerunning with changed code under the
+  same version fails clearly instead of silently keeping the old release. An
+  unchanged payload still reinstalls without error.
+- `mundsen-agent training` without a subcommand now selects `status`, as
+  documented.
+- Downloaded release archives are checksum-verified before the command calls
+  them verified.
 
 ### Privacy
 
-- Innkommende vedlegg og genererte visualiseringer lagres bare i privat
-  runtime-state og slettes etter fullført levering eller kansellering. Lokale
-  hjelpeprosesser arver ikke bot-token, GitHub-token eller agentcredentials.
-- Connectorer er lokale executables og får ingen secrets gjennom prosessmiljøet.
-  Connectorens begrensede kontekst sendes bare til agent når modulen er aktiv.
-- Helseeksport, SQLite, sammendrag og modulstate ligger utenfor Git og
-  releasebackup. Bare det begrensede Markdown-sammendraget kan injiseres i
-  agentkonteksten etter eksplisitt modulaktivering.
-- Supportpakker utelater secrets, config, samtaler og rå helse-/treningsdata.
+- Incoming attachments and generated visualizations are stored only in private
+  runtime state and deleted after delivery or cancellation. Local helper
+  processes do not inherit the bot token, GitHub token or agent credentials.
+- Connectors are local executables and receive no secrets through the process
+  environment. A connector's limited context is sent to the agent only when the
+  module is active.
+- The health export, SQLite database, summaries and module state live outside
+  Git and release backups. Only the limited Markdown summary can be injected
+  into agent context, after you explicitly enable the module.
+- Support bundles leave out secrets, configuration, conversations and raw
+  health and training data.
 
 ### Migration
 
-- Ingen automatiske migreringer. Eksisterende runtime får ikke nye features
-  eller moduler før eieren legger dem til i `runtime.env`. Nye instanser får en
-  inaktiv `AUTONOMY.md`-mal.
-- Det finnes ingen støttet installasjon som må migreres fra utviklingsnavnet.
-  Gamle pakke-, CLI- og miljøvariabelnavn beholdes derfor ikke som aliaser.
+- Quiet hours from 22 to 08 also apply when `MUNDSEN_QUIET_HOURS` is missing.
+  Set `off` to keep receiving notifications at night.
+- No automatic migrations. An existing runtime gets no new features or modules
+  until the owner adds them to `runtime.env`. New instances get an inactive
+  `AUTONOMY.md` template.
+- There is no supported installation that needs migrating from the development
+  name, so the old package, CLI and environment variable names are not kept as
+  aliases.
 
 ## [0.2.0] - 2026-07-28
 
 ### Added
 
-- Grunnleggende dokumentasjon for formål, arkitektur, personvern, sikkerhet,
-  installasjon og kontrollert oppgradering.
-- Første referanseplattform definert som native macOS på både eldre Intel Mac
-  og Apple Silicon. Lima/Linux-VM er valgfri isolasjon, ikke et krav.
-- Filvis avhengighetsanalyse og foreslått allowlist for første saniterte
-  kodeuttrekk.
-- Python-packagegrunnlag med injiserbare XDG-stier, streng lesing av runtime-
-  og secretskonfigurasjon, privat lokal JSONL-audit og sikker
-  Telegram-formattering.
-- Telegram-klient, vedvarende innboks og utboks, krasjgjenopptak, retry per
-  svarbit, aktivitetssignal, Claude/Codex-router, sesjonskontinuitet og
-  saniterte brukerfeil.
-- Interaktivt instans- og Telegram-oppsett, abonnementskontroll, health check,
-  LaunchAgent, systemd-brukertjeneste og kommandolinjeverktøy.
-- Selvutpakkende installer med administrert Python, offisielle agent-CLI-er,
-  releasebygging, verifisert lokal oppgradering og atomisk rollback.
-- Godkjent og idempotent førstesamtale, varig kontekstinnlasting og lokal
-  påminnelsesmotor.
-- 147 isolerte tester for stier, config, audit, Telegram, router, prosesskontroll,
-  installer, tjenester, releases og simulert ende-til-ende-flyt.
+- Basic documentation of purpose, architecture, privacy, security, installation
+  and controlled upgrade.
+- The first reference platform defined as native macOS on both older Intel Macs
+  and Apple Silicon. A Lima Linux VM is optional isolation, not a requirement.
+- File-by-file dependency analysis and a proposed allowlist for the first
+  sanitized code extraction.
+- Python package foundation with injectable XDG paths, strict reading of
+  runtime and secrets configuration, private local JSONL audit and safe
+  Telegram formatting.
+- Telegram client, persistent inbox and outbox, crash recovery, retry per reply
+  chunk, activity signal, Claude/Codex router, session continuity and sanitized
+  user errors.
+- Interactive instance and Telegram setup, subscription check, health check,
+  LaunchAgent, systemd user service and command-line tool.
+- Self-extracting installer with managed Python, official agent CLIs, release
+  building, verified local upgrade and atomic rollback.
+- Approved and idempotent first conversation, persistent context loading and a
+  local reminder engine.
+- 147 isolated tests for paths, config, audit, Telegram, router, process
+  control, installer, services, releases and a simulated end-to-end flow.
 
 ### Security
 
-- Kontrakt for lokale hemmeligheter, read-only deploy key, eksplisitt
-  godkjenning og sanitert logging.
-- Private katalog- og filrettigheter, avvisning av symlinker og hemmeligheter
-  samt allowlistede auditfelt er håndhevet i grunnpakken.
-- Leverandørinstallasjoner kjører i tomt, allowlistet miljø med separate HOME-,
-  XDG- og credentialkataloger. Simulert test verifiserer at global npm-,
-  NVM- og API-konfigurasjon ikke arves.
-- Agentprosesser får et separat allowlistet runtime-miljø uten bot-token,
-  GitHub-token, API-nøkler, vilkårlige private variabler eller global `PATH`.
-- Releasemanifest og releasearkiv avviser symlinker, traversering, ugyldige
-  typer, for store filer og checksumavvik.
-- Installeren skiller kilde fra runtime, avviser Git-arbeidskopier og umerkede
-  ikke-tomme kataloger, og godtar aldri endret innhold i en eksisterende
-  versjon.
-- Oppgradering krever grønn health check før endring, tar backup og
-  beskyttet-fil-hash, verifiserer den nye releasen etter restart og gjenoppretter
-  forrige verifiserte release automatisk ved feil.
-- Eksterne handlinger krever en konkret, separat eierbekreftelse.
+- Contract for local secrets, a read-only deploy key, explicit approval and
+  sanitized logging.
+- Private directory and file permissions, rejection of symlinks and secrets,
+  and allowlisted audit fields are enforced in the base package.
+- Vendor installations run in an empty, allowlisted environment with separate
+  HOME, XDG and credential directories. A simulated test verifies that global
+  npm, NVM and API configuration is not inherited.
+- Agent processes get a separate allowlisted runtime environment without the
+  bot token, GitHub token, API keys, arbitrary private variables or the global
+  `PATH`.
+- The release manifest and release archive reject symlinks, path traversal,
+  invalid types, oversized files and checksum mismatches.
+- The installer separates source from runtime, rejects Git working copies and
+  unmarked non-empty directories, and never accepts changed content in an
+  existing version.
+- Upgrade requires a passing health check before any change, takes a backup and
+  a hash of protected files, verifies the new release after restart and
+  restores the previous verified release automatically on failure.
+- External actions require a concrete, separate confirmation from the owner.
 
 ### Privacy
 
-- Strengt skille mellom versjonert plattformkode, personlig instans og lokal
-  runtime-state.
-- Onboardingen forklarer korrekt at meldinger går gjennom Telegram og valgt
-  modellleverandør, og at en native agentprosess kan lese det OS-brukeren kan
-  lese selv om Mundsen Agent bare bruker filer utenfor instansen etter bestilling.
-- Pakken utfører ingen filskriving, nettverkskall eller prosessstart ved import.
-  Testene bruker midlertidige kataloger, falske leverandører og ingen ekte
-  hjemmekatalog eller abonnementskall.
+- Strict separation between versioned platform code, the personal instance and
+  local runtime state.
+- Onboarding explains correctly that messages go through Telegram and the
+  chosen model provider, and that a native agent process can read what the
+  operating-system user can read, even though Mundsen Agent only uses files
+  outside the instance on request.
+- The package performs no file writes, network calls or process starts on
+  import. The tests use temporary directories, fake providers and no real home
+  directory or subscription calls.
 
 ### Migration
 
-- Ingen migreringer. 0.2.0 avviser manifest som deklarerer migrering.
+- No migrations. 0.2.0 rejects manifests that declare a migration.
 
 ### Breaking
 
-- Runtime og kildekode kan ikke lenger dele Git-arbeidskopi. Bruk en separat,
-  tom runtimekatalog.
-- Den interne 0.1.0-kandidaten erstattes av 0.2.0. Det finnes ingen støttet
-  produksjonsinstans som må migreres.
+- Runtime and source code can no longer share a Git working copy. Use a
+  separate, empty runtime directory.
+- The internal 0.1.0 candidate is replaced by 0.2.0. There is no supported
+  production instance that needs migrating.

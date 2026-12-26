@@ -29,11 +29,9 @@ class VisualizationRenderer:
         self,
         paths: MundsenAgentPaths,
         *,
-        language: str = "nb",
         mermaid_render_command: str = "",
     ) -> None:
         self.paths = paths
-        self.language = language
         self.mermaid_render_command = mermaid_render_command
 
     def render(self, update_id: int, text: str) -> RenderedResponse:
@@ -53,8 +51,7 @@ class VisualizationRenderer:
             index += 1
             artifact = self._write_artifact(update_id, index, kind, source)
             artifacts.append(artifact)
-            label = "visualisering" if not self.language.lower().startswith("en") else "visualization"
-            return f"[{kind.upper()} {label} {index}, se vedlegg]"
+            return f"[{kind.upper()} visualization {index}, see attachment]"
 
         rendered = _FENCE_RE.sub(replace, text)
         return RenderedResponse(rendered, tuple(artifacts))

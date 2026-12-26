@@ -31,7 +31,7 @@ class TestTelegramClient(unittest.TestCase):
         )
         client = TelegramClient(TOKEN, transport=transport)
 
-        message_id = client.send_message(1001, "<b>Hei</b>")
+        message_id = client.send_message(1001, "<b>Hello</b>")
 
         self.assertEqual(message_id, 42)
         self.assertEqual(transport.payloads[0]["parse_mode"], "HTML")

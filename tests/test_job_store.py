@@ -21,13 +21,13 @@ class TestPersistentJobStore(unittest.TestCase):
         self.store = PersistentJobStore(self.directory)
 
     def test_inbox_response_progress_and_delete_roundtrip(self) -> None:
-        job = MessageJob(update_id=42, chat_id=1001, text="Hei")
+        job = MessageJob(update_id=42, chat_id=1001, text="Hello")
         self.assertTrue(self.store.put_if_absent(job))
         self.assertFalse(self.store.put_if_absent(job))
 
         saved = self.store.save_response(
             42,
-            AgentResponse("Svar", "claude", True),
+            AgentResponse("Answer", "claude", True),
         )
         self.assertTrue(saved.response_ready)
         self.store.advance_chunk(42, 1)
@@ -43,7 +43,7 @@ class TestPersistentJobStore(unittest.TestCase):
         self.assertIsNone(self.store.get(42))
 
     def test_deferred_jobs_are_loaded_only_when_due(self) -> None:
-        self.store.put_if_absent(MessageJob(42, 1001, "Hei"))
+        self.store.put_if_absent(MessageJob(42, 1001, "Hello"))
         deferred = self.store.defer(42, now=100)
         self.assertGreater(deferred.retry_at, 100)
         self.assertEqual(self.store.load_all(now=101), [])
@@ -63,13 +63,13 @@ class TestPersistentJobStore(unittest.TestCase):
             self.store.get(42)
 
         link.unlink()
-        self.store.put_if_absent(MessageJob(42, 1001, "Hei"))
+        self.store.put_if_absent(MessageJob(42, 1001, "Hello"))
         os.chmod(link, 0o644)
         with self.assertRaises(JobStoreError):
             self.store.get(42)
 
     def test_clear_all_removes_due_and_deferred_jobs(self) -> None:
-        self.store.put_if_absent(MessageJob(42, 1001, "Hei"))
+        self.store.put_if_absent(MessageJob(42, 1001, "Hello"))
         self.store.put_if_absent(MessageJob(43, 1001, "Senere"))
         self.store.defer(43, now=10_000)
 
@@ -79,7 +79,7 @@ class TestPersistentJobStore(unittest.TestCase):
     def test_non_finite_retry_time_is_rejected(self) -> None:
         with self.assertRaises(JobStoreError):
             self.store.put_if_absent(
-                MessageJob(42, 1001, "Hei", retry_at=float("nan"))
+                MessageJob(42, 1001, "Hello", retry_at=float("nan"))
             )
 
 

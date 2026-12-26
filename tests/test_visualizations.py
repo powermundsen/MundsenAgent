@@ -13,7 +13,7 @@ class TestVisualizationRenderer(unittest.TestCase):
         self.tempdir = tempfile.TemporaryDirectory()
         self.addCleanup(self.tempdir.cleanup)
         self.paths = MundsenAgentPaths.from_root(Path(self.tempdir.name) / "Mundsen Agent")
-        self.renderer = VisualizationRenderer(self.paths, language="nb")
+        self.renderer = VisualizationRenderer(self.paths)
 
     def test_svg_and_mermaid_are_private_artifacts(self) -> None:
         response = self.renderer.render(

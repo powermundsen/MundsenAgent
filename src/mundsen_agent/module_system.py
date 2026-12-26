@@ -99,6 +99,7 @@ def builtin_module_registry() -> ModuleRegistry:
         ("morning-brief", "MUNDSEN_MORNING_BRIEF_COMMAND"),
         ("observability", "MUNDSEN_OBSERVABILITY_COMMAND"),
         ("smart-home", "MUNDSEN_SMART_HOME_COMMAND"),
+        ("email", "MUNDSEN_EMAIL_COMMAND"),
     ):
         registry.register(name, connector_factory(name, setting))
     return registry

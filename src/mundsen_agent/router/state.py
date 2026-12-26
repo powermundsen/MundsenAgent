@@ -48,6 +48,8 @@ class RouterStateStore:
             codex_reasoning_effort=self._safe_reasoning(
                 data.get("codex_reasoning_effort")
             ),
+            grok_session_id=self._safe_session(data.get("grok_session_id")),
+            claude_effort=self._safe_effort(data.get("claude_effort")),
         )
 
     def save(self, state: RouterState) -> None:
@@ -67,6 +69,8 @@ class RouterStateStore:
             "codex_reasoning_effort": self._safe_reasoning(
                 state.codex_reasoning_effort
             ),
+            "grok_session_id": self._safe_session(state.grok_session_id),
+            "claude_effort": self._safe_effort(state.claude_effort),
         }
         descriptor, temporary = tempfile.mkstemp(
             prefix=".router-state-",
@@ -105,7 +109,7 @@ class RouterStateStore:
     @staticmethod
     def _safe_agent(value: object) -> str:
         text = str(value or "")
-        if text not in {"", "claude", "codex"}:
+        if text not in {"", "claude", "codex", "grok", "local"}:
             raise RouterStateError("invalid last_agent")
         return text
 
@@ -130,4 +134,11 @@ class RouterStateStore:
         text = str(value or "").lower()
         if text not in {"", "minimal", "low", "medium", "high", "xhigh"}:
             raise RouterStateError("invalid reasoning effort")
+        return text
+
+    @staticmethod
+    def _safe_effort(value: object) -> str:
+        text = str(value or "")
+        if text not in {"", "low", "medium", "high", "xhigh", "max"}:
+            raise RouterStateError("invalid effort")
         return text

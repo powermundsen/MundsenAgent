@@ -1,20 +1,20 @@
-# Releaseprosess
+# Release process
 
-Mundsen Agent installeres i produksjon bare fra en versjonert, immutable GitHub
-Release. `main` og løse Actions-artifacts er aldri produksjonskilder.
+Mundsen Agent is installed in production only from a versioned, immutable GitHub
+Release. `main` and loose Actions artifacts are never production sources.
 
-## Engangsoppsett på GitHub
+## One-time setup on GitHub
 
-1. Aktiver **Settings → Releases → Enable release immutability**.
-2. Publiser bare den rene, skannede Mundsen Agent-historikken. Personlig
-   kildehistorikk skal forbli i et separat privat arkiv.
+1. Enable **Settings → Releases → Enable release immutability**.
+2. Publish only the clean, scanned Mundsen Agent history. Personal source history
+   stays in a separate private archive.
 
-Releaseworkflowen spør GitHubs repository-endepunkt direkte og feiler lukket
-dersom release immutability ikke faktisk er aktivert.
+The release workflow asks GitHub's repository endpoint directly and fails closed
+if release immutability is not actually enabled.
 
-## Kandidatport
+## Candidate gate
 
-Før tagg:
+Before tagging:
 
 ```sh
 PYTHONPATH=src python3 -m unittest discover -s tests -v
@@ -22,37 +22,41 @@ python3 -m compileall -q src tests installer/privacy-scan.py
 bash -n installer/install.sh installer/build-release.sh
 python3 installer/privacy-scan.py
 python3 installer/privacy-scan.py --history
+python3 installer/privacy-scan.py --commits origin/main..HEAD
 git diff --check
 ```
 
-Arbeidskopiskannen inkluderer både tracked og untracked filer. Historikkskannen
-går gjennom alle nåbare blobs og sperrer kjente private identifikatorer,
-credentialmønstre, private nett og absolutte brukerstier. Automatisk skann må
-følges av manuell gjennomgang.
+The working-copy scan covers both tracked and untracked files that Git does not
+ignore. The history scan goes through all reachable blobs. Both block known
+private identifiers, credential patterns, private network addresses and absolute
+user paths. An automated scan must be followed by manual review.
 
-## Publisering
+## Publishing
 
-1. Oppdater packageversjon, changelog og standardversjon i installeren.
-2. Bygg lokalt med `installer/build-release.sh <versjon> dist`.
-3. Verifiser `release-manifest.json`, `SHA256SUMS` og installerpakkens checksum.
-4. Kjør fersk installasjon, Telegram-dialog, update, rollback og avinstallasjon
-   i en disponibel OS-bruker eller VM uten tilgang til en eksisterende agent.
-5. Opprett og push en annotert tagg `v<versjon>`.
-6. Actions oppretter en draft, laster opp alle assets og publiserer til slutt.
-   GitHub låser da tagg og assets og genererer release-attestasjon.
+1. Update the version in `src/mundsen_agent/__init__.py`, `pyproject.toml` and
+   the defaults in `installer/install.sh` and `installer/build-release.sh`, and
+   update the changelog.
+2. Build locally with `installer/build-release.sh <version> dist`.
+3. Verify `release-manifest.json`, `SHA256SUMS` and the installer package
+   checksum.
+4. Run a fresh installation, Telegram dialogue, update, rollback and uninstall
+   in a disposable OS user or VM without access to an existing agent.
+5. Create and push an annotated tag `v<version>`.
+6. Actions creates a draft, uploads all assets and publishes last. GitHub then
+   locks the tag and assets and generates a release attestation.
 
-En release skal ikke publiseres dersom den isolerte installasjonsreisen,
-historikkskannen eller immutable-release-kontrollen mangler.
+A release must not be published if the isolated installation journey, the
+history scan or the immutable-release check is missing.
 
-## Artefakter
+## Artifacts
 
-Hver release inneholder:
+Each release contains:
 
-- `mundsen-agent-<versjon>.tar.gz`
+- `mundsen-agent-<version>.tar.gz`
 - `release-manifest.json`
-- `MundsenAgent-<versjon>-installer.sh`
-- `MundsenAgent-<versjon>-installer.sh.sha256`
+- `MundsenAgent-<version>-installer.sh`
+- `MundsenAgent-<version>-installer.sh.sha256`
 - `SHA256SUMS`
 
-Releasemanifestet er maskinkontrakten for updateren. `SHA256SUMS` er den
-menneskelesbare kontrollen av arkiv og installer.
+The release manifest is the machine contract for the updater. `SHA256SUMS` is
+the human-readable check of the archive and installer.
