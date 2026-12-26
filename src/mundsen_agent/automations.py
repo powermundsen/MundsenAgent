@@ -12,6 +12,7 @@ import json
 import os
 import re
 import sys
+import tarfile
 import tempfile
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -34,6 +35,7 @@ SILENT_ANSWER = "INGEN"
 CATCH_UP = timedelta(hours=6)
 MAX_SCHEDULED = 20
 MAX_BACKGROUND = 3
+MAX_SCHEDULED_PER_DAY = 24
 MAX_RESULT_CHARS = 12_000
 _DAY_NAMES = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 _LINE_RE = re.compile(r"^([0-2]?\d):([0-5]\d)\s*\|\s*([a-z,:_\- ]+?)\s*\|\s*(.+)$")
@@ -172,16 +174,18 @@ class Automations:
     ) -> bool:
         now = self.now()
         planned = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
-        today = now.date().isoformat()
         if key not in data["last_run"]:
             # A newly added line waits for its next time instead of firing now.
-            data["last_run"][key] = today if now > planned else ""
+            data["last_run"][key] = now.date().isoformat() if now > planned else ""
             return now == planned
-        if data["last_run"][key] == today or now.weekday() not in days:
+        if planned > now:
+            planned -= timedelta(days=1)
+        day = planned.date().isoformat()
+        if data["last_run"][key] >= day or planned.weekday() not in days:
             return False
-        if not planned <= now <= planned + CATCH_UP:
+        if now - planned > CATCH_UP:
             return False
-        data["last_run"][key] = today
+        data["last_run"][key] = day
         return True
 
     # -- starting work -------------------------------------------------
@@ -216,6 +220,8 @@ class Automations:
         ]
         if command[0] == sys.executable:
             command += ["-m", "mundsen_agent"]
+        if self.paths.config_dir == self.paths.home / "config":
+            command += ["--home", str(self.paths.home)]
         command += [
             "job-run",
             "--prompt",
@@ -225,7 +231,7 @@ class Automations:
         ]
         if self_improve:
             command.append("--commit-self-improve")
-        clean = re.sub(r"[^A-Za-z0-9 _.-]+", " ", name).strip()[:60] or "job"
+        clean = re.sub(r"[^A-Za-z0-9 _.-]+", " ", name).strip(" _.-")[:60] or "job"
         report = json.dumps({"token": token, "kind": kind, "notepad": notepad})
         return jobs.start_job(self.root, clean, command, report)
 
@@ -239,13 +245,17 @@ class Automations:
         return self.start(instruction[:50], instruction, kind="bg")
 
     def stop_all(self) -> None:
+        data = self._load()
+        stopped = data["meta"].get("stopped", "").split()
         for job in jobs.list_jobs(self.root):
             if job.get("state") == jobs.STATE_RUNNING:
                 try:
                     jobs.stop_job(self.root, job["id"])
-                    jobs.ack_job(self.root, job["id"])
                 except jobs.JobsError:
-                    pass
+                    continue
+                stopped.append(job["id"])
+        data["meta"]["stopped"] = " ".join(stopped[-20:])
+        self._save(data)
 
     def run_due(self) -> None:
         data = self._load()
@@ -253,16 +263,12 @@ class Automations:
         for entry in entries:
             if not self._due(data, entry.key, entry.hour, entry.minute, entry.days):
                 continue
-            if entry.only_if_changed and not self._changed(entry):
-                continue
-            self.start(
-                entry.instruction[:50],
-                "This is a scheduled job. There is no conversation before it. "
-                f"If there is nothing worth sending, answer exactly {SILENT_ANSWER}."
-                f"\n\n{entry.instruction}",
-                kind="run",
-                notepad=entry.key,
-            )
+            # Saved first, so a failure below cannot start the same run again.
+            self._save(data)
+            try:
+                self._run_entry(data, entry)
+            except (OSError, RuntimeError, ValueError):
+                self._problem(data, "job")
         every_day = frozenset(range(7))
         for key, at in (("backup", self.backup_at), ("improve", self.self_improve_at)):
             match = re.fullmatch(r"([01]?\d|2[0-3]):([0-5]\d)", at or "")
@@ -270,11 +276,37 @@ class Automations:
                 data, key, int(match[1]), int(match[2]), every_day
             ):
                 continue
-            if key == "backup":
-                data["meta"]["backup"] = self._backup()
-            else:
-                self._start_self_improve()
+            self._save(data)
+            try:
+                if key == "improve":
+                    self._start_self_improve()
+                elif self._backup() != "ok":
+                    self._problem(data, "backup")
+            except (OSError, RuntimeError, ValueError):
+                self._problem(data, key)
         self._save(data)
+
+    def _problem(self, data: dict[str, dict[str, str]], what: str) -> None:
+        data["meta"]["problem"] = f"{what}:{self.now().date().isoformat()}"
+
+    def _run_entry(self, data: dict[str, dict[str, str]], entry: ScheduleEntry) -> None:
+        today = self.now().date().isoformat()
+        day, _, count = data["meta"].get("runs", "").partition(":")
+        runs = int(count) if day == today else 0
+        # A job that rewrites its own line must not multiply without end.
+        if runs >= MAX_SCHEDULED_PER_DAY:
+            return
+        if entry.only_if_changed and not self._changed(entry):
+            return
+        data["meta"]["runs"] = f"{today}:{runs + 1}"
+        self.start(
+            entry.instruction[:50],
+            "This is a scheduled job. There is no conversation before it. "
+            f"If there is nothing worth sending, answer exactly {SILENT_ANSWER}."
+            f"\n\n{entry.instruction}",
+            kind="run",
+            notepad=entry.key,
+        )
 
     def _changed(self, entry: ScheduleEntry) -> bool:
         command = self.connector_commands.get(entry.only_if_changed)
@@ -295,7 +327,7 @@ class Automations:
                 destination=self.backup_dir,
                 passphrase_file=self.backup_passphrase_file,
             )
-        except (OSError, RuntimeError, ValueError):
+        except (OSError, RuntimeError, ValueError, tarfile.TarError):
             return "failed"
         return "ok"
 
@@ -333,8 +365,29 @@ class Automations:
         self.run_due()
         stalled = jobs.check_jobs(self.root, stall_minutes=30)
         notices: list[JobNotification] = []
+        data = self._load()
+        stopped = data["meta"].get("stopped", "").split()
+        problem = data["meta"].get("problem", "")
+        if problem and problem != data["meta"].get("told"):
+            what = problem.partition(":")[0]
+            notices.append(
+                JobNotification(
+                    f"job:problem:{problem.replace(':', '_')}",
+                    self._text(
+                        "Sikkerhetskopien feilet i natt. Prøv /sjekk."
+                        if what == "backup"
+                        else "En fast jobb fikk ikke startet. Prøv /sjekk.",
+                        "The nightly backup failed. Try /check."
+                        if what == "backup"
+                        else "A scheduled job could not start. Try /check.",
+                    ),
+                )
+            )
         for job in jobs.list_jobs(self.root):
             state = job.get("state")
+            if job["id"] in stopped and state != jobs.STATE_RUNNING:
+                jobs.ack_job(self.root, job["id"])
+                continue
             meta = self._meta(job)
             if state == jobs.STATE_RUNNING:
                 if "står stille" in job.get("reported", []) and any(
@@ -365,7 +418,11 @@ class Automations:
 
     def mark_sent(self, key: str) -> None:
         parts = key.split(":")
-        if len(parts) == 3 and parts[1] != "stall":
+        if len(parts) == 3 and parts[1] == "problem":
+            data = self._load()
+            data["meta"]["told"] = parts[2].replace("_", ":")
+            self._save(data)
+        elif len(parts) == 3 and parts[1] != "stall":
             jobs.ack_job(self.root, parts[2])
 
     @staticmethod

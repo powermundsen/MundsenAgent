@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import signal
+import threading
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -52,6 +53,7 @@ from mundsen_agent.release import (
 from mundsen_agent.service import ServiceError, ServiceManager
 from mundsen_agent.setup import interactive_setup, set_runtime_value
 from mundsen_agent.skills import SkillError
+from mundsen_agent.router.state import RouterStateStore
 from mundsen_agent.updater import (
     DEFAULT_REPOSITORY,
     UpdateError,
@@ -240,11 +242,30 @@ def _cmd_run(paths: MundsenAgentPaths) -> int:
 def _cmd_job_run(paths: MundsenAgentPaths, args: argparse.Namespace) -> int:
     """One agent turn in a fresh session, used by scheduled and background jobs."""
 
-    bridge = build_bridge(paths, job_state=Path(args.out).with_suffix(".state.json"))
-    response = bridge.router.route(Path(args.prompt).read_text(encoding="utf-8"))
-    Path(args.prompt).unlink(missing_ok=True)
+    cancel = threading.Event()
+    signal.signal(signal.SIGTERM, lambda signum, frame: cancel.set())
     state = Path(args.out).with_suffix(".state.json")
-    state.unlink(missing_ok=True)
+    handover = state.with_suffix(".handover")
+    # Same engine and model as the chat, but none of its sessions.
+    chosen = RouterStateStore(paths.router_state_file).load()
+    RouterStateStore(state).save(
+        replace(
+            chosen,
+            claude_session_id="",
+            codex_session_id="",
+            grok_session_id="",
+            last_agent="",
+        )
+    )
+    try:
+        bridge = build_bridge(paths, job_state=state)
+        response = bridge.router.route(
+            Path(args.prompt).read_text(encoding="utf-8"), cancel_event=cancel
+        )
+    finally:
+        state.unlink(missing_ok=True)
+        handover.unlink(missing_ok=True)
+        Path(args.prompt).unlink(missing_ok=True)
     if not response.success:
         print(f"job failed: {response.error_category}", file=sys.stderr)
         return 1

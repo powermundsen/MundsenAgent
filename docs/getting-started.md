@@ -77,7 +77,7 @@ Svaret på den siste skal bygge på det du nettopp sa.
 | Søk i eldre notater | Av | `features enable memory-search` |
 | Bilder og dokumenter | Av | `features enable attachments` |
 | Fremdrift under lange svar | Av | `features enable live-progress` |
-| Egne oppskrifter for faste oppgaver | Klar | Legg en skill i `instance/skills/<navn>/SKILL.md` og start tjenesten på nytt |
+| Egne oppskrifter for faste oppgaver | Klar | Legg en skill i `instance/skills/<navn>/SKILL.md` og start tjenesten på nytt. En skill som feiler sikkerhetsskannet eller har samme navn som en medfølgende, slås ikke på |
 | Analyse av trening fra Apple Health | Av | [local-health](local-health.md) |
 | Talemeldinger | Krever eget program | [features](features.md) |
 | Morgenbrief, ukesoppsummering og andre faste jobber | Valgfritt | Linjer i `instance/schedule.md`, eller be assistenten legge dem inn |

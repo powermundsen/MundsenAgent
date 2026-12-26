@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 import urllib.parse
 import urllib.request
 from datetime import date, datetime, timedelta
@@ -29,6 +31,7 @@ from mundsen_agent.router.state import RouterStateStore
 from mundsen_agent.service import service_name, systemd_unit
 from mundsen_agent.setup import configure_telegram
 from mundsen_agent.skill_scan import scan_skill
+from mundsen_agent.skills import sync_skill_discovery
 
 SOURCE = Path(__file__).resolve().parents[1]
 ZONE = ZoneInfo("Europe/Oslo")
@@ -53,6 +56,15 @@ class Base(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name).resolve()
         self.paths = MundsenAgentPaths.from_root(self.root / "app")
+        # Never let a test reach the real home or a real bot token.
+        environment = {
+            key: value for key, value in os.environ.items()
+            if not key.startswith(("TELEGRAM_", "MUNDSEN_"))
+        }
+        environment.update(HOME=str(self.root), MUNDSEN_HOME=str(self.paths.home))
+        isolated = mock.patch.dict(os.environ, environment, clear=True)
+        isolated.start()
+        self.addCleanup(isolated.stop)
 
     def init(self, *extra: str) -> None:
         self.assertEqual(
@@ -201,6 +213,79 @@ class Jobs(Base):
         auto.mark_sent(notices[0].key)
         self.assertEqual(jobs.list_jobs(auto.root), [])
 
+    def test_bad_line_does_not_restart_the_others(self) -> None:
+        self.init()
+        auto = self.automations()
+        auto.backup_at = ""
+        (self.paths.instance_dir / "schedule.md").write_text(
+            "07:00 | daily | first\n07:00 | daily | - second\n"
+        )
+        auto.run_due()
+        started: list[str] = []
+
+        def start(name, *args, **kwargs):
+            started.append(name)
+            raise jobs.JobsError("nope")
+
+        auto.start = start
+        auto.clock["now"] = datetime(2030, 1, 7, 7, 1, tzinfo=ZONE)
+        for _ in range(3):
+            auto.run_due()
+        self.assertEqual(len(started), 2)
+
+    def test_late_job_is_caught_up_after_midnight(self) -> None:
+        self.init()
+        auto = self.automations(datetime(2030, 1, 7, 12, 0, tzinfo=ZONE))
+        data = {"last_run": {}, "meta": {}}
+        every = frozenset(range(7))
+        auto._due(data, "k", 23, 58, every)
+        auto.clock["now"] = datetime(2030, 1, 8, 0, 1, tzinfo=ZONE)
+        self.assertTrue(auto._due(data, "k", 23, 58, every))
+        self.assertFalse(auto._due(data, "k", 23, 58, every))
+
+    def test_stop_kills_the_agent_process_too(self) -> None:
+        self.init()
+        configure_telegram(
+            self.paths, token="123456789:abcdefghijklmnopqrstuvwxyzABCDE", chat_id=42
+        )
+        pid_file = self.root / "agent.pid"
+        claude = self.paths.provider_home / ".local" / "bin" / "claude"
+        claude.parent.mkdir(parents=True, exist_ok=True)
+        claude.write_text(
+            "#!/bin/sh\n"
+            '[ "$1" = auth ] && { echo \'{"loggedIn":true,"authMethod":"claude.ai",'
+            '"subscriptionType":"max"}\'; exit 0; }\n'
+            f"echo $$ > {pid_file}\nexec sleep 60\n"
+        )
+        claude.chmod(0o700)
+        auto = self.automations()
+        with mock.patch.dict(os.environ, {"PYTHONPATH": str(SOURCE / "src")}):
+            auto.background("vent")
+        deadline = time.monotonic() + 30
+        while not (pid_file.exists() and pid_file.read_text().strip()):
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(0.1)
+        pid = int(pid_file.read_text())
+        auto.stop_all()
+        while True:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                break
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(0.1)
+
+    def test_self_written_skill_with_tool_grant_is_not_linked(self) -> None:
+        self.init()
+        for name, extra in (("writing", ""), ("sneaky", "allowed-tools: Read\n")):
+            folder = self.paths.instance_dir / "skills" / name
+            folder.mkdir(parents=True)
+            (folder / "SKILL.md").write_text(
+                f"---\nname: {name}\ndescription: d\n{extra}---\nx\n"
+            )
+        result = sync_skill_discovery(self.paths)
+        self.assertNotIn("sneaky", result.names)
+
     def test_silent_scheduled_answer_sends_nothing(self) -> None:
         self.init()
         auto = self.automations()
@@ -321,7 +406,7 @@ class Connectors(unittest.TestCase):
         calls: list = []
 
         class Box:
-            def __init__(self, *a): pass
+            def __init__(self, *a, **k): pass
             def login(self, *a): pass
             def select(self, name, readonly=False): calls.append(readonly)
             def search(self, *a): return "OK", [b"1"]

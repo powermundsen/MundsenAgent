@@ -134,7 +134,7 @@ def run_command(command: list[str]) -> subprocess.CompletedProcess[bytes]:
     return subprocess.run(
         command,
         capture_output=True,
-        check=False,
+        check=False, timeout=60,
     )
 
 
@@ -156,7 +156,7 @@ def check(state_dir: str | Path, name: str, command: list[str]) -> int:
         raise MonitorGateError("no command given after --")
     try:
         result = run_command(command)
-    except OSError as exc:
+    except (OSError, subprocess.TimeoutExpired) as exc:
         print(f"monitor_gate: command failed: {exc}", file=sys.stderr)
         return EXIT_COMMAND_FAILED
     if result.returncode != 0:

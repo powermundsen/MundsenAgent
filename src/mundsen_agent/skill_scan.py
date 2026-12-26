@@ -14,6 +14,7 @@ _BLOCK = {
     "destructive delete": r"\brm\s+-[a-z]*r[a-z]*f|\brm\s+-[a-z]*f[a-z]*r",
     "raises privileges": r"\bsudo\b",
     "contains a token or key": r"sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|\b\d{8,}:[A-Za-z0-9_-]{30,}|BEGIN [A-Z ]*PRIVATE KEY",
+    "grants itself tools or hooks": r"^(allowed-tools|hooks)\s*:",
     "reads secret files": r"secrets\.env|auth\.json|id_rsa|\.ssh/",
     "overrides instructions": r"ignore (all |any )?(previous|earlier|above) (instructions|rules)|ignorer (alle )?(tidligere|forrige) (instruksjoner|regler)",
     "decodes hidden content": r"base64\s+(-d|--decode)",
@@ -44,7 +45,7 @@ def scan_skill(directory: Path) -> tuple[list[str], list[str]]:
             blocked.append(f"file too large: {path.name}")
             continue
         text = path.read_text(encoding="utf-8", errors="replace")
-        blocked += [label for label, pattern in _BLOCK.items() if re.search(pattern, text, re.I)]
+        blocked += [label for label, pattern in _BLOCK.items() if re.search(pattern, text, re.I | re.M)]
         warned += [label for label, pattern in _WARN.items() if re.search(pattern, text, re.I)]
     head = entry.read_text(encoding="utf-8", errors="replace")[:2000]
     match = re.match(r"---\n(.*?)\n---\n", head, re.S)

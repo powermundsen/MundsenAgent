@@ -16,7 +16,7 @@ def _decode(value: str | None) -> str:
 
 
 def read(config: dict[str, str], *, factory=imaplib.IMAP4_SSL) -> str:
-    client = factory(config["host"], 993)
+    client = factory(config["host"], 993, timeout=30)
     try:
         client.login(config["user"], config["password"])
         client.select("INBOX", readonly=True)

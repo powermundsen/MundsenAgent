@@ -9,6 +9,7 @@ import re
 import secrets
 import shlex
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -161,6 +162,17 @@ def connect(paths: MundsenAgentPaths, what: str) -> int:
         descriptor, temporary = tempfile.mkstemp(dir=folder)
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
             json.dump(values, handle)
+        # Tried on the side, so a mistake cannot break a connection that works.
+        check = subprocess.run(
+            [sys.executable, "-m", f"mundsen_agent.connectors.{module}", temporary, "health"],
+            capture_output=True,
+            check=False,
+            timeout=60,
+            env={**os.environ, "PYTHONPATH": str(source)},
+        )
+        if check.returncode != 0:
+            os.unlink(temporary)
+            return "Tilkoblingen virket ikke. Sjekk verdiene og prøv igjen."
         os.replace(temporary, config)
         program.write_text(
             "#!/bin/sh\n"
@@ -170,13 +182,6 @@ def connect(paths: MundsenAgentPaths, what: str) -> int:
             encoding="utf-8",
         )
         program.chmod(0o700)
-        import subprocess
-
-        result = subprocess.run([str(program), "health"], capture_output=True, check=False, timeout=60)
-        if result.returncode != 0:
-            config.unlink()
-            program.unlink()
-            return "Tilkoblingen virket ikke. Sjekk verdiene og prøv igjen."
         return ""
 
     local_form.ask(title, intro, fields, validate=save)

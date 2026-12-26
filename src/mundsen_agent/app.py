@@ -75,7 +75,8 @@ def build_bridge(
     *,
     job_state: Path | None = None,
 ) -> TelegramBridge:
-    sync_skill_discovery(paths)
+    if job_state is None:
+        sync_skill_discovery(paths)
     instance = load_instance(paths.instance_dir / "instance.yaml")
     runtime = load_runtime_settings(
         paths,
