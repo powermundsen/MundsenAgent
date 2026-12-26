@@ -8,6 +8,7 @@ connectorplasser klare i modulregisteret:
 | Modul | Lokal executable |
 |---|---|
 | `calendar` | `MUNDSEN_CALENDAR_COMMAND` |
+| `email` | `MUNDSEN_EMAIL_COMMAND` |
 | `morning-brief` | `MUNDSEN_MORNING_BRIEF_COMMAND` |
 | `observability` | `MUNDSEN_OBSERVABILITY_COMMAND` |
 | `smart-home` | `MUNDSEN_SMART_HOME_COMMAND` |
@@ -24,6 +25,11 @@ Executable-en må være en absolutt, ikke-symlinket fil. Den startes uten shell
 og med et minimalt miljø som ikke inneholder Telegram-token, GitHub-token eller
 providercredentials. Den kjører fortsatt som den lokale Mundsen Agent-brukeren og må
 derfor være en betrodd lokal executable.
+
+To ferdige lesekoblinger følger med: `mundsen-agent connect calendar`
+(hemmelig ICS-lenke) og `mundsen-agent connect email` (IMAP, bare avsender og
+emne på ulest post). Verdiene skrives i et skjema på maskinen og lagres i
+`config/connectors/` med mode 0600.
 
 ## Kommandokontrakt
 

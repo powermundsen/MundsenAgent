@@ -7,6 +7,12 @@ Alle vesentlige endringer dokumenteres her. Formatet følger prinsippene i
 Hver release skal skille mellom funksjoner, sikkerhet, personvern, migrering og
 kompatibilitetsbrudd. `release-manifest.json` er den maskinlesbare kontrakten.
 
+## Unreleased
+
+- Build guide for non-developers, behaviour templates, starter skills, scheduled and
+  background jobs, Grok and Ollama options, quota handover, calendar and mail
+  readers, backup, system check.
+
 ## [Unreleased]
 
 ### Security

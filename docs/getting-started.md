@@ -1,5 +1,7 @@
 # Fra fersk klone til egen assistent
 
+Kan du ikke kode? Gi heller [BYGG.md](../BYGG.md) til Claude Code eller Codex.
+
 Dette er den korte veien. Du får en assistent i Telegram som kjører på din egen
 maskin, husker det du forteller den og bruker abonnementet du allerede har.
 Den starter helt tom. Alt den vet om deg, kommer fra deg.
@@ -78,9 +80,14 @@ Svaret på den siste skal bygge på det du nettopp sa.
 | Egne oppskrifter for faste oppgaver | Klar | Legg en skill i `instance/skills/<navn>/SKILL.md` og start tjenesten på nytt |
 | Analyse av trening fra Apple Health | Av | [local-health](local-health.md) |
 | Talemeldinger | Krever eget program | [features](features.md) |
-| Kalender, morgenbrief, smarthus og overvåking | Krever eget program | [connectors](connectors.md). Bare tilkoblingspunktet er med |
-| E-post, nettsøk, kjøp og meldinger til andre | Ikke bygget | |
-| Lokale språkmodeller | Ikke bygget | |
+| Morgenbrief, ukesoppsummering og andre faste jobber | Valgfritt | Linjer i `instance/schedule.md`, eller be assistenten legge dem inn |
+| Lange oppgaver i bakgrunnen | På | `/bakgrunn <oppgave>`, `/jobber` |
+| Slå på et utkast til skill | På | `/skill <navn>` |
+| Grok, lokal modell | Av | [BYGG.md](../BYGG.md), steg 5 |
+| Kalender og e-post (kun lesing) | Av | `mundsen-agent connect calendar` eller `email` |
+| Sikkerhetskopi og systemsjekk | På | `/backup`, `/sjekk` |
+| Smarthus og overvåking | Krever eget program | [connectors](connectors.md). Bare tilkoblingspunktet er med |
+| Nettsøk, kjøp, sende e-post og meldinger til andre | Ikke bygget | |
 
 Kommandoen for å slå på noe er for eksempel:
 

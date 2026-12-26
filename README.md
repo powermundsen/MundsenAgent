@@ -12,9 +12,16 @@ hemmeligheter lokalt.
 > Kandidaten er ikke en støttet utgivelse før en fersk installasjon er
 > verifisert i en separat OS-bruker eller VM.
 
-**Vil du ha din egen assistent?** Start med
-[fra fersk klone til egen assistent](docs/getting-started.md). Der står også hva
-som virker, hva som er av og hva som ikke er bygget.
+**Vil du ha din egen assistent, uten å kunne kode?** Åpne Claude Code eller
+Codex, gi den adressen til dette repoet og skriv «bygg dette for meg». Agenten
+følger [BYGG.md](BYGG.md). Vil du gjøre stegene selv, står de i
+[fra fersk klone til egen assistent](docs/getting-started.md).
+
+Det du får: en assistent i Telegram med egen personlighet og faste regler for
+ærlighet og initiativ, minne og søk, skills med sikkerhetssjekk, påminnelser,
+faste jobber og bakgrunnsjobber, morgenbrief, sikkerhetskopi, systemsjekk,
+Claude og Codex (og Grok hvis du har det) med bytte når kvoten er tom, og
+valgfri lesing av kalender og e-post.
 
 ## Mål
 
@@ -68,6 +75,16 @@ En egen lokal macOS-bruker anbefales for filisolasjon. Lima/Linux-VM kan tilbys
 som et valgfritt sterkere isolasjonslag på maskiner som har nok ressurser, men
 er ikke et installasjonskrav. Vanlig Linux får støtte når installasjon,
 tjenestehåndtering og rollback er testet der.
+
+## Nytt etter v0.3.0-grunnlaget
+
+- oppførselsregler i instansen (persona, ærlighet, proaktivitet, soner, oppfølging)
+- ti generelle skills, utkast til nye skills og `/skill <navn>` med sikkerhetsskann
+- faste jobber fra `schedule.md`, `/bakgrunn` og `/jobber`, nattlig selvforbedring
+- Grok og lokal Ollama-modell som valg, overlevering av samtalen ved motorbytte
+- lagring av det viktigste før `/new`
+- kalender (ICS) og e-post (IMAP, kun emne og avsender), lagt inn via et lokalt skjema
+- nattlig sikkerhetskopi, `/sjekk`, `/help`
 
 ## Implementert i v0.3.0-kandidaten
 
