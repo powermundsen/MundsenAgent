@@ -117,6 +117,10 @@ class StartTests(unittest.TestCase):
         self.assertTrue(
             _wait_for(lambda: "err" in log.read_text(encoding="utf-8"))
         )
+        # The wrapper still writes the registry; wait before the folder is removed.
+        self.assertTrue(
+            _wait_for(lambda: list_jobs(self.state_dir)[0]["state"] != STATE_RUNNING)
+        )
 
     def test_successful_command_records_exit_zero(self) -> None:
         job_id = start_job(

@@ -20,6 +20,19 @@ class BackupError(RuntimeError):
     """Raised when a backup cannot be written or restored safely."""
 
 
+def _extract(bundle: tarfile.TarFile, destination: Path) -> None:
+    """Unpack only plain files and folders that stay inside the destination."""
+    if hasattr(tarfile, "data_filter"):
+        bundle.extractall(destination, filter="data")
+        return
+    # Python releases without extraction filters.
+    for member in bundle.getmembers():
+        parts = Path(member.name).parts
+        if member.name.startswith("/") or ".." in parts or not (member.isfile() or member.isdir()):
+            raise BackupError(f"unsafe entry in the backup: {member.name}")
+    bundle.extractall(destination)
+
+
 def _openssl(source: Path, target: Path, passphrase_file: str, *, decrypt: bool) -> None:
     executable = shutil.which("openssl", path="/usr/bin:/bin")
     if not executable:
@@ -79,5 +92,5 @@ def restore_backup(archive: Path, destination: Path, *, passphrase_file: str = "
             source = Path(work) / "instance.tar.gz"
             _openssl(archive, source, passphrase_file, decrypt=True)
         with tarfile.open(source, "r:gz") as bundle:
-            bundle.extractall(destination, filter="data")
+            _extract(bundle, destination)
     return destination / "instance"
