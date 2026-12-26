@@ -26,8 +26,9 @@ Du bygger for en som ikke kan kode. Følg reglene:
   spør før du rører den.
 
 `SRC` er kildemappen (`$HOME/MundsenAgent-source`) og `APP` er den private
-assistentmappen (`$HOME/MundsenAgent`). Kommandoen `ma` under betyr
-`"$HOME/MundsenAgent/bin/mundsen-agent"`.
+assistentmappen (`$HOME/MundsenAgent`). Der det står `ma` under, skal du skrive
+hele stien `"$HOME/MundsenAgent/bin/mundsen-agent"`. `ma` er ikke en kommando
+som finnes.
 
 ### Steg 1. Hent koden og installer
 
@@ -37,7 +38,9 @@ bash "$HOME/MundsenAgent-source/installer/install.sh" "$HOME/MundsenAgent" --no-
 ```
 
 Mangler `git` på Mac, kjør `xcode-select --install` og forklar dialogen som
-kommer. Installasjonen henter Python, Claude Code og Codex CLI inn i `APP`.
+kommer. Installasjonen henter Python, Claude Code og Codex CLI inn i `APP`, også
+når de bare har ett av abonnementene. `--no-setup` hopper over spørsmålene, som
+du stiller selv i steg 2.
 
 Akseptsjekk: `ma version` skriver et versjonsnummer.
 
