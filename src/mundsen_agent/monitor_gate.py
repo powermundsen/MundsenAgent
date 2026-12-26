@@ -2,17 +2,22 @@
 
 ``check`` runs a command, hashes its stdout with sha256, and compares the
 hash with the last committed hash for a name. A different hash is recorded
-as pending and the process exits 0; an unchanged hash exits 3; a failing
-command exits 2 without touching state. ``commit`` makes the pending hash
-the new committed hash and exits 1 when there is nothing pending.
+as pending and the process exits 0; an unchanged hash exits 3 and clears
+any pending hash; a failing command exits 2 without touching state.
+``commit`` makes the pending hash the new committed hash and exits 1 when
+there is nothing pending.
 
 State lives in ``monitor.json`` inside the ``--state-dir`` directory and is
-written atomically with a temporary file and :func:`os.replace`.
+written atomically with a temporary file and :func:`os.replace`. Read-
+modify-write cycles are serialised with an exclusive :func:`fcntl.flock`
+lock on a dedicated ``monitor.lock`` file in the state directory. The lock
+is never held while the monitored command runs.
 """
 
 from __future__ import annotations
 
 import argparse
+import fcntl
 import hashlib
 import json
 import os
@@ -20,8 +25,9 @@ import re
 import subprocess
 import sys
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 NAME_PATTERN = re.compile(r"^[a-z0-9_-]+$")
 
@@ -31,6 +37,7 @@ EXIT_COMMAND_FAILED = 2
 EXIT_UNCHANGED = 3
 
 STATE_FILENAME = "monitor.json"
+LOCK_FILENAME = "monitor.lock"
 
 
 class MonitorGateError(RuntimeError):
@@ -50,6 +57,25 @@ def validate_name(name: str) -> str:
 
 def _state_path(state_dir: str | Path) -> Path:
     return Path(state_dir) / STATE_FILENAME
+
+
+@contextmanager
+def _locked(state_dir: str | Path) -> Iterator[None]:
+    """Serialise read-modify-write cycles with an exclusive flock.
+
+    The lock lives on a dedicated ``monitor.lock`` file in the state
+    directory so it survives the atomic ``os.replace`` of the state file.
+    """
+
+    directory = Path(state_dir)
+    directory.mkdir(parents=True, exist_ok=True)
+    lock_path = directory / LOCK_FILENAME
+    with open(lock_path, "a+") as handle:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
 def _read_state(state_dir: str | Path) -> dict[str, Any]:
@@ -120,9 +146,9 @@ def check(state_dir: str | Path, name: str, command: list[str]) -> int:
     """Hash command output and record it as pending when it changed.
 
     Returns :data:`EXIT_CHANGED` when the hash differs from the committed
-    one, :data:`EXIT_UNCHANGED` when it matches, or
-    :data:`EXIT_COMMAND_FAILED` when the command itself failed. A failed
-    command never changes state.
+    one, :data:`EXIT_UNCHANGED` when it matches (which also clears any
+    pending hash), or :data:`EXIT_COMMAND_FAILED` when the command itself
+    failed. A failed command never changes state.
     """
 
     validate_name(name)
@@ -130,7 +156,7 @@ def check(state_dir: str | Path, name: str, command: list[str]) -> int:
         raise MonitorGateError("no command given after --")
     try:
         result = run_command(command)
-    except (FileNotFoundError, PermissionError) as exc:
+    except OSError as exc:
         print(f"monitor_gate: command failed: {exc}", file=sys.stderr)
         return EXIT_COMMAND_FAILED
     if result.returncode != 0:
@@ -138,12 +164,16 @@ def check(state_dir: str | Path, name: str, command: list[str]) -> int:
             sys.stderr.write(result.stderr.decode("utf-8", "replace"))
         return EXIT_COMMAND_FAILED
     digest = output_hash(result.stdout)
-    data = _read_state(state_dir)
-    entry = _entry(data, name)
-    if entry["current"] == digest:
-        return EXIT_UNCHANGED
-    entry["pending"] = digest
-    _write_state(state_dir, data)
+    with _locked(state_dir):
+        data = _read_state(state_dir)
+        entry = _entry(data, name)
+        if entry["current"] == digest:
+            if entry["pending"] is not None:
+                entry["pending"] = None
+                _write_state(state_dir, data)
+            return EXIT_UNCHANGED
+        entry["pending"] = digest
+        _write_state(state_dir, data)
     return EXIT_CHANGED
 
 
@@ -154,14 +184,15 @@ def commit(state_dir: str | Path, name: str) -> int:
     """
 
     validate_name(name)
-    data = _read_state(state_dir)
-    entry = data["names"].get(name)
-    pending = entry["pending"] if entry else None
-    if not pending:
-        return EXIT_COMMIT_MISSING
-    entry["current"] = pending
-    entry["pending"] = None
-    _write_state(state_dir, data)
+    with _locked(state_dir):
+        data = _read_state(state_dir)
+        entry = data["names"].get(name)
+        pending = entry["pending"] if entry else None
+        if not pending:
+            return EXIT_COMMIT_MISSING
+        entry["current"] = pending
+        entry["pending"] = None
+        _write_state(state_dir, data)
     return EXIT_CHANGED
 
 

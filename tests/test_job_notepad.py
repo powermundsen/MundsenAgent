@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -249,6 +252,54 @@ class MainTests(unittest.TestCase):
             (Path(self.state_dir) / "job1.json").read_text(encoding="utf-8")
         )
         self.assertEqual(sorted(data), ["k0", "k1", "k2"])
+
+
+class ConcurrencyTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.state_dir = str(Path(self._tmp.name) / "state")
+
+    def test_lock_file_is_created_in_state_dir(self) -> None:
+        set_value(self.state_dir, "job1", "k", "v")
+        self.assertTrue((Path(self.state_dir) / "notepad.lock").exists())
+
+    def test_forty_parallel_sets_all_keep_their_keys(self) -> None:
+        # 40 separate processes each set a different key on the same job;
+        # the flock serialisation must keep every update.
+        env = dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parents[1] / "src"))
+        processes = [
+            subprocess.Popen(
+                [
+                    sys.executable,
+                    "-m",
+                    "mundsen_agent.job_notepad",
+                    "--state-dir",
+                    self.state_dir,
+                    "job1",
+                    "set",
+                    f"key-{index}",
+                    f"value-{index}",
+                ],
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            for index in range(40)
+        ]
+        for process in processes:
+            stdout, stderr = process.communicate(timeout=60)
+            self.assertEqual(
+                process.returncode,
+                EXIT_OK,
+                msg=f"process failed: {stderr.decode('utf-8', 'replace')}",
+            )
+        data = json.loads(
+            (Path(self.state_dir) / "job1.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(len(data), 40)
+        for index in range(40):
+            self.assertEqual(data[f"key-{index}"], f"value-{index}")
 
 
 if __name__ == "__main__":

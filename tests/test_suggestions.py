@@ -1,7 +1,12 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -107,11 +112,18 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(before, after)
         self.assertEqual(after["k"]["status"], STATUS_REJECTED)
 
-    def test_add_on_new_key_resets_to_new(self) -> None:
+    def test_add_on_accepted_changes_nothing_and_exits_zero(self) -> None:
         add_suggestion(self.state_dir, "k", "one")
         accept_suggestion(self.state_dir, "k")
-        add_suggestion(self.state_dir, "k", "two")
-        self.assertEqual(status_of(self.state_dir, "k"), STATUS_NEW)
+        before = json.loads(
+            (self.state_dir / "suggestions.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(add_suggestion(self.state_dir, "k", "two"), STATUS_ACCEPTED)
+        after = json.loads(
+            (self.state_dir / "suggestions.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(before, after)
+        self.assertEqual(status_of(self.state_dir, "k"), STATUS_ACCEPTED)
 
     def test_list_returns_sorted_pairs(self) -> None:
         add_suggestion(self.state_dir, "b", "2")
@@ -136,7 +148,9 @@ class StorageTests(unittest.TestCase):
     def test_no_temp_files_left_behind(self) -> None:
         add_suggestion(self.state_dir, "k", "hello")
         leftovers = [
-            p.name for p in self.state_dir.iterdir() if p.name != "suggestions.json"
+            p.name
+            for p in self.state_dir.iterdir()
+            if p.name not in ("suggestions.json", "suggestions.lock")
         ]
         self.assertEqual(leftovers, [])
 
@@ -296,6 +310,91 @@ class MainTests(unittest.TestCase):
         self.assertEqual(
             main(["--state-dir", d, "status", "idea-2"]), EXIT_REJECTED
         )
+
+    def test_add_on_accepted_exits_zero_and_changes_nothing(self) -> None:
+        d = self.state_dir
+        self.assertEqual(
+            main(["--state-dir", d, "add", "k", "one"]), EXIT_OK
+        )
+        self.assertEqual(main(["--state-dir", d, "accept", "k"]), EXIT_OK)
+        path = Path(d) / "suggestions.json"
+        before = json.loads(path.read_text(encoding="utf-8"))
+        # add on an accepted suggestion: exit 0, no change.
+        self.assertEqual(
+            main(["--state-dir", d, "add", "k", "two"]), EXIT_OK
+        )
+        after = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(before, after)
+        self.assertEqual(after["k"]["status"], STATUS_ACCEPTED)
+        self.assertEqual(after["k"]["text"], "one")
+
+
+class LockingTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.state_dir = str(Path(self._tmp.name) / "state")
+
+    def test_lock_file_is_created_in_state_dir(self) -> None:
+        add_suggestion(self.state_dir, "k", "text")
+        self.assertTrue(
+            (Path(self.state_dir) / "suggestions.lock").exists()
+        )
+
+    def test_concurrent_adds_of_different_keys_all_survive(self) -> None:
+        # Hammer the state file from many threads at once; the flock must
+        # keep every record.
+        def worker(index: int) -> None:
+            add_suggestion(self.state_dir, f"k{index}", f"text-{index}")
+
+        threads = [threading.Thread(target=worker, args=(i,)) for i in range(20)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        data = json.loads(
+            (Path(self.state_dir) / "suggestions.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(len(data), 20)
+        for index in range(20):
+            self.assertEqual(data[f"k{index}"]["text"], f"text-{index}")
+
+    def test_concurrent_accept_and_add_race_keeps_consistent_state(self) -> None:
+        # One thread accepts while another keeps adding; the file must
+        # always stay valid JSON with consistent statuses.
+        add_suggestion(self.state_dir, "k", "text")
+        stop = threading.Event()
+        errors = []
+
+        def accepter() -> None:
+            while not stop.is_set():
+                try:
+                    accept_suggestion(self.state_dir, "k")
+                except Exception as exc:  # pragma: no cover - defensive
+                    errors.append(exc)
+
+        def adder() -> None:
+            for index in range(10):
+                try:
+                    add_suggestion(self.state_dir, f"other{index}", "x")
+                except Exception as exc:  # pragma: no cover - defensive
+                    errors.append(exc)
+
+        threads = [threading.Thread(target=accepter) for _ in range(3)]
+        threads += [threading.Thread(target=adder) for _ in range(3)]
+        for thread in threads:
+            thread.start()
+        # Give the racers a moment, then stop the accepters before joining
+        # so the test does not wait on threads that only end on `stop`.
+        time.sleep(0.5)
+        stop.set()
+        for thread in threads:
+            thread.join(timeout=30)
+        self.assertEqual(errors, [])
+        data = json.loads(
+            (Path(self.state_dir) / "suggestions.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(data["k"]["status"], STATUS_ACCEPTED)
 
 
 if __name__ == "__main__":

@@ -6,9 +6,13 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
+import mundsen_agent.monitor_gate as monitor_gate
 from mundsen_agent.monitor_gate import (
     EXIT_CHANGED,
     EXIT_COMMAND_FAILED,
@@ -60,6 +64,26 @@ class CheckTests(unittest.TestCase):
         commit(self.state_dir, "job")
         self.assertEqual(check(self.state_dir, "job", ["printf", "hello"]), EXIT_UNCHANGED)
 
+    def test_unchanged_check_clears_pending_so_commit_exits_one(self) -> None:
+        # Record a pending hash, commit it, then create a new pending
+        # hash. A check that matches the committed hash must clear the
+        # pending hash so a later commit exits 1.
+        check(self.state_dir, "job", ["printf", "one"])
+        commit(self.state_dir, "job")
+        check(self.state_dir, "job", ["printf", "two"])
+        # pending is now the hash of "two"
+        data = json.loads((self.state_dir / "monitor.json").read_text())
+        self.assertIsNotNone(data["names"]["job"]["pending"])
+        # Check with the same output as committed ("one") -> exit 3,
+        # pending cleared.
+        self.assertEqual(
+            check(self.state_dir, "job", ["printf", "one"]), EXIT_UNCHANGED
+        )
+        data = json.loads((self.state_dir / "monitor.json").read_text())
+        self.assertIsNone(data["names"]["job"]["pending"])
+        # A commit now exits 1 because there is nothing pending.
+        self.assertEqual(commit(self.state_dir, "job"), EXIT_COMMIT_MISSING)
+
     def test_new_output_is_changed_again(self) -> None:
         self.assertEqual(check(self.state_dir, "job", ["printf", "hello"]), EXIT_CHANGED)
         self.assertEqual(check(self.state_dir, "job", ["printf", "world"]), EXIT_CHANGED)
@@ -73,6 +97,30 @@ class CheckTests(unittest.TestCase):
         code = check(self.state_dir, "job", ["definitely-not-a-command-xyz"])
         self.assertEqual(code, EXIT_COMMAND_FAILED)
         self.assertFalse((self.state_dir / "monitor.json").exists())
+
+    def test_oserror_from_subprocess_exits_two_without_traceback(self) -> None:
+        for error in (
+            FileNotFoundError("no such file"),
+            PermissionError("permission denied"),
+            OSError("generic failure"),
+        ):
+            with self.subTest(error=type(error).__name__):
+                with mock.patch.object(
+                    monitor_gate, "run_command", side_effect=error
+                ):
+                    code = check(self.state_dir, "job", ["printf", "hello"])
+                self.assertEqual(code, EXIT_COMMAND_FAILED)
+        self.assertFalse((self.state_dir / "monitor.json").exists())
+
+    def test_oserror_via_main_exits_two(self) -> None:
+        with mock.patch.object(
+            monitor_gate, "run_command", side_effect=OSError("boom")
+        ):
+            self.assertEqual(
+                main(["--state-dir", str(self.state_dir), "check", "job",
+                      "--", "printf", "hello"]),
+                EXIT_COMMAND_FAILED,
+            )
 
     def test_failing_command_does_not_clear_pending(self) -> None:
         check(self.state_dir, "job", ["printf", "one"])
@@ -104,7 +152,7 @@ class CheckTests(unittest.TestCase):
         leftovers = [
             path.name
             for path in self.state_dir.iterdir()
-            if path.name != "monitor.json"
+            if path.name not in ("monitor.json", "monitor.lock")
         ]
         self.assertEqual(leftovers, [])
 
@@ -268,6 +316,68 @@ class HashTests(unittest.TestCase):
         self.assertEqual(
             output_hash(b"hello"),
             hashlib.sha256(b"hello").hexdigest(),
+        )
+
+
+class LockingTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.state_dir = Path(self._tmp.name) / "state"
+
+    def test_lock_file_is_created_in_state_dir(self) -> None:
+        check(self.state_dir, "job", ["printf", "hello"])
+        self.assertTrue((self.state_dir / "monitor.lock").exists())
+
+    def test_lock_is_not_held_while_command_runs(self) -> None:
+        import fcntl
+
+        observed = {}
+
+        def fake_run(command):
+            # While the monitored command runs, the lock must be free.
+            handle = open(self.state_dir / "monitor.lock", "a+")
+            try:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                observed["lock_free_during_command"] = True
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            finally:
+                handle.close()
+            return subprocess.CompletedProcess(command, 0, b"hello", b"")
+
+        # Ensure the state dir and lock file exist before the check runs.
+        self.state_dir.mkdir(parents=True, exist_ok=True)
+        (self.state_dir / "monitor.lock").touch()
+
+        with mock.patch.object(monitor_gate, "run_command", side_effect=fake_run):
+            code = check(self.state_dir, "job", ["printf", "hello"])
+        self.assertEqual(code, EXIT_CHANGED)
+        self.assertTrue(observed.get("lock_free_during_command"))
+
+    def test_concurrent_checks_of_same_name_do_not_lose_writes(self) -> None:
+        # Two threads check the same name with different outputs; the
+        # state file must remain valid and hold one of the hashes.
+        results = []
+
+        def worker(payload: bytes) -> None:
+            def fake_run(command):
+                time.sleep(0.01)
+                return subprocess.CompletedProcess(command, 0, payload, b"")
+
+            with mock.patch.object(monitor_gate, "run_command", side_effect=fake_run):
+                results.append(check(self.state_dir, "job", ["cmd"]))
+
+        threads = [threading.Thread(target=worker, args=(b"one",)) for _ in range(5)]
+        threads += [threading.Thread(target=worker, args=(b"two",)) for _ in range(5)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        data = json.loads((self.state_dir / "monitor.json").read_text())
+        entry = data["names"]["job"]
+        self.assertIn(
+            entry["pending"],
+            {hashlib.sha256(b"one").hexdigest(), hashlib.sha256(b"two").hexdigest()},
         )
 
 

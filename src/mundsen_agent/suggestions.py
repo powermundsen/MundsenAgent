@@ -3,13 +3,17 @@
 Each suggestion is stored as one JSON record inside a single
 ``suggestions.json`` file in the caller-provided ``--state-dir`` directory.
 The file is written atomically with a temporary file and :func:`os.replace`.
+Read-modify-write cycles are serialised with an exclusive
+:func:`fcntl.flock` lock on a dedicated ``suggestions.lock`` file in the
+state directory.
 
 Statuses:
 
 ``ny``
     A new suggestion that has not been decided yet.
 ``godtatt``
-    Accepted.
+    Accepted. Adding on top of an accepted suggestion changes nothing and
+    exits 0; the record keeps its accepted status.
 ``avvist``
     Rejected. A rejected suggestion is final: ``add`` on the same key
     changes nothing and exits :data:`EXIT_REJECTED`, and it can never be
@@ -19,6 +23,7 @@ Exit codes returned by :func:`main`:
 
 ``0``
     Success, or ``status`` of a ``ny``/``godtatt``/unknown suggestion.
+    ``add`` on an accepted key also exits 0 without changing anything.
 ``1``
     ``accept`` or ``reject`` for an unknown key.
 ``2``
@@ -31,20 +36,23 @@ Exit codes returned by :func:`main`:
 from __future__ import annotations
 
 import argparse
+import fcntl
 import json
 import os
 import re
 import sys
 import tempfile
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 KEY_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 
 MAX_TEXT_BYTES = 4096
 
 STATE_FILENAME = "suggestions.json"
+LOCK_FILENAME = "suggestions.lock"
 
 STATUS_NEW = "ny"
 STATUS_ACCEPTED = "godtatt"
@@ -88,6 +96,25 @@ def validate_text(text: str) -> str:
 
 def _state_path(state_dir: str | Path) -> Path:
     return Path(state_dir) / STATE_FILENAME
+
+
+@contextmanager
+def _locked(state_dir: str | Path) -> Iterator[None]:
+    """Serialise read-modify-write cycles with an exclusive flock.
+
+    The lock lives on a dedicated ``suggestions.lock`` file in the state
+    directory so it survives the atomic ``os.replace`` of the state file.
+    """
+
+    directory = Path(state_dir)
+    directory.mkdir(parents=True, exist_ok=True)
+    lock_path = directory / LOCK_FILENAME
+    with open(lock_path, "a+") as handle:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
 def _now() -> str:
@@ -151,27 +178,32 @@ def _write_state(state_dir: str | Path, data: dict[str, dict[str, str]]) -> None
 def add_suggestion(state_dir: str | Path, key: str, text: str) -> str:
     """Store a new suggestion under *key*.
 
-    Returns the resulting status. Adding on top of an existing suggestion
-    replaces its text and resets its status to :data:`STATUS_NEW`, unless
-    the key was rejected, in which case nothing changes and
+    Returns the resulting status. Adding on top of an accepted suggestion
+    changes nothing and returns :data:`STATUS_ACCEPTED` with exit-0
+    semantics. Adding on top of a rejected suggestion changes nothing and
     :data:`EXIT_REJECTED` semantics apply (the caller checks the status).
     """
 
     validate_key(key)
     validate_text(text)
-    data = _read_state(state_dir)
-    existing = data.get(key)
-    now = _now()
-    if existing is not None and existing["status"] == STATUS_REJECTED:
-        # A rejected suggestion is final; leave the record untouched.
-        return STATUS_REJECTED
-    data[key] = {
-        "text": text,
-        "status": STATUS_NEW,
-        "created": existing["created"] if existing else now,
-        "updated": now,
-    }
-    _write_state(state_dir, data)
+    with _locked(state_dir):
+        data = _read_state(state_dir)
+        existing = data.get(key)
+        now = _now()
+        if existing is not None and existing["status"] in (
+            STATUS_ACCEPTED,
+            STATUS_REJECTED,
+        ):
+            # Accepted and rejected suggestions are decided; leave the
+            # record untouched.
+            return existing["status"]
+        data[key] = {
+            "text": text,
+            "status": STATUS_NEW,
+            "created": existing["created"] if existing else now,
+            "updated": now,
+        }
+        _write_state(state_dir, data)
     return STATUS_NEW
 
 
@@ -184,16 +216,17 @@ def accept_suggestion(state_dir: str | Path, key: str) -> str:
     """
 
     validate_key(key)
-    data = _read_state(state_dir)
-    record = data.get(key)
-    if record is None:
-        raise KeyError(key)
-    if record["status"] == STATUS_REJECTED:
-        # A rejected suggestion is final; leave the record untouched.
-        return STATUS_REJECTED
-    record["status"] = STATUS_ACCEPTED
-    record["updated"] = _now()
-    _write_state(state_dir, data)
+    with _locked(state_dir):
+        data = _read_state(state_dir)
+        record = data.get(key)
+        if record is None:
+            raise KeyError(key)
+        if record["status"] == STATUS_REJECTED:
+            # A rejected suggestion is final; leave the record untouched.
+            return STATUS_REJECTED
+        record["status"] = STATUS_ACCEPTED
+        record["updated"] = _now()
+        _write_state(state_dir, data)
     return STATUS_ACCEPTED
 
 
@@ -201,13 +234,14 @@ def reject_suggestion(state_dir: str | Path, key: str) -> str:
     """Permanently reject *key*, or raise :class:`KeyError` when unknown."""
 
     validate_key(key)
-    data = _read_state(state_dir)
-    record = data.get(key)
-    if record is None:
-        raise KeyError(key)
-    record["status"] = STATUS_REJECTED
-    record["updated"] = _now()
-    _write_state(state_dir, data)
+    with _locked(state_dir):
+        data = _read_state(state_dir)
+        record = data.get(key)
+        if record is None:
+            raise KeyError(key)
+        record["status"] = STATUS_REJECTED
+        record["updated"] = _now()
+        _write_state(state_dir, data)
     return STATUS_REJECTED
 
 
@@ -279,6 +313,8 @@ def main(argv: list[str] | None = None) -> int:
                     file=sys.stderr,
                 )
                 return EXIT_REJECTED
+            # A new suggestion and an add on an accepted one both exit 0;
+            # the accepted case changed nothing.
             return EXIT_OK
         if args.action == "accept":
             try:

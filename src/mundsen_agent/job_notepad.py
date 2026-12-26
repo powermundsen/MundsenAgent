@@ -9,18 +9,23 @@ nothing.
 
 State lives in one JSON file per job inside the ``--state-dir`` directory
 and is written atomically with a temporary file and :func:`os.replace`.
+Read-modify-write cycles are serialised with an exclusive
+:func:`fcntl.flock` lock on a dedicated ``notepad.lock`` file in the state
+directory, so concurrent writers of the same job never lose updates.
 """
 
 from __future__ import annotations
 
 import argparse
+import fcntl
 import json
 import os
 import re
 import sys
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 JOB_PATTERN = re.compile(r"^[a-z0-9_-]+$")
 
@@ -32,6 +37,7 @@ EXIT_KEY_MISSING = 1
 EXIT_LIMIT_EXCEEDED = 2
 
 STATE_SUFFIX = ".json"
+LOCK_FILENAME = "notepad.lock"
 
 
 class JobNotepadError(RuntimeError):
@@ -69,6 +75,25 @@ def _utf8_size(text: str) -> int:
 
 def _job_path(state_dir: str | Path, job: str) -> Path:
     return Path(state_dir) / f"{job}{STATE_SUFFIX}"
+
+
+@contextmanager
+def _locked(state_dir: str | Path) -> Iterator[None]:
+    """Serialise read-modify-write cycles with an exclusive flock.
+
+    The lock lives on a dedicated ``notepad.lock`` file in the state
+    directory so it survives the atomic ``os.replace`` of the note files.
+    """
+
+    directory = Path(state_dir)
+    directory.mkdir(parents=True, exist_ok=True)
+    lock_path = directory / LOCK_FILENAME
+    with open(lock_path, "a+") as handle:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
 def _read_notes(state_dir: str | Path, job: str) -> dict[str, str]:
@@ -133,10 +158,11 @@ def set_value(state_dir: str | Path, job: str, key: str, value: str) -> None:
             f"value exceeds {MAX_VALUE_BYTES} bytes "
             f"({_utf8_size(value)} bytes)"
         )
-    notes = _read_notes(state_dir, job)
-    notes[key] = value
-    _check_job_total(notes)
-    _write_notes(state_dir, job, notes)
+    with _locked(state_dir):
+        notes = _read_notes(state_dir, job)
+        notes[key] = value
+        _check_job_total(notes)
+        _write_notes(state_dir, job, notes)
 
 
 def get_value(state_dir: str | Path, job: str, key: str) -> str:
@@ -144,7 +170,8 @@ def get_value(state_dir: str | Path, job: str, key: str) -> str:
 
     validate_job(job)
     validate_key(key)
-    notes = _read_notes(state_dir, job)
+    with _locked(state_dir):
+        notes = _read_notes(state_dir, job)
     try:
         return notes[key]
     except KeyError:
@@ -156,18 +183,20 @@ def delete_value(state_dir: str | Path, job: str, key: str) -> None:
 
     validate_job(job)
     validate_key(key)
-    notes = _read_notes(state_dir, job)
-    if key not in notes:
-        raise KeyError(key)
-    del notes[key]
-    _write_notes(state_dir, job, notes)
+    with _locked(state_dir):
+        notes = _read_notes(state_dir, job)
+        if key not in notes:
+            raise KeyError(key)
+        del notes[key]
+        _write_notes(state_dir, job, notes)
 
 
 def show_notes(state_dir: str | Path, job: str) -> list[tuple[str, str]]:
     """Return all ``(key, value)`` pairs for *job*, sorted by key."""
 
     validate_job(job)
-    notes = _read_notes(state_dir, job)
+    with _locked(state_dir):
+        notes = _read_notes(state_dir, job)
     return sorted(notes.items())
 
 
