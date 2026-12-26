@@ -4,11 +4,15 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
 from mundsen_agent import __version__
+from mundsen_agent.assistant_commands import ChatCommands
 from mundsen_agent.auth import authentication_status
+from mundsen_agent.automations import Automations
+from mundsen_agent.diagnostics import run_health_checks
 from mundsen_agent.audit import AuditLogger
 from mundsen_agent.bridge.attachments import AttachmentProcessor
 from mundsen_agent.bridge.job_store import PersistentJobStore
@@ -26,6 +30,7 @@ from mundsen_agent.paths import MundsenAgentPaths
 from mundsen_agent.quiet_hours import may_interrupt, parse_quiet_hours
 from mundsen_agent.reminders import FOLLOW_UP_DAYS, ReminderEngine
 from mundsen_agent.router.agents import ClaudeAdapter, CodexAdapter
+from mundsen_agent.router.extra_agents import GrokAdapter, OllamaAdapter, grok_executable
 from mundsen_agent.router.router import AgentRouter
 from mundsen_agent.router.state import RouterStateStore
 from mundsen_agent.skills import sync_skill_discovery
@@ -65,7 +70,11 @@ def _bounded_int(
     return parsed
 
 
-def build_bridge(paths: MundsenAgentPaths) -> TelegramBridge:
+def build_bridge(
+    paths: MundsenAgentPaths,
+    *,
+    job_state: Path | None = None,
+) -> TelegramBridge:
     sync_skill_discovery(paths)
     instance = load_instance(paths.instance_dir / "instance.yaml")
     runtime = load_runtime_settings(
@@ -111,6 +120,22 @@ def build_bridge(paths: MundsenAgentPaths) -> TelegramBridge:
             "Claude and Codex model aliases overlap: "
             + ", ".join(duplicate_aliases)
         )
+    if extended_commands and not claude_model_aliases:
+        claude_model_aliases = {name: name for name in ("opus", "sonnet", "haiku")}
+    extra_adapters: dict[str, Any] = {}
+    if runtime.get("MUNDSEN_GROK") == "1":
+        extra_adapters["grok"] = GrokAdapter(
+            paths,
+            executable=grok_executable(paths, runtime.get("MUNDSEN_GROK_COMMAND")),
+            model=runtime.get("MUNDSEN_GROK_MODEL"),
+            timeout_seconds=timeout,
+        )
+    if runtime.get("MUNDSEN_LOCAL_MODEL"):
+        extra_adapters["local"] = OllamaAdapter(
+            paths,
+            model=runtime.get("MUNDSEN_LOCAL_MODEL"),
+            timeout_seconds=timeout,
+        )
     preferred = instance.preferred_agent
     if preferred == "auto":
         if authentication_status(paths, "claude").authenticated:
@@ -131,7 +156,33 @@ def build_bridge(paths: MundsenAgentPaths) -> TelegramBridge:
             maximum=len(FOLLOW_UP_DAYS),
         ),
     )
+    automations = Automations(
+        paths,
+        timezone=instance.timezone,
+        language=instance.language,
+        backup_at=runtime.get("MUNDSEN_BACKUP_AT", "03:30"),
+        backup_dir=runtime.get("MUNDSEN_BACKUP_DIR"),
+        backup_passphrase_file=runtime.get("MUNDSEN_BACKUP_PASSPHRASE_FILE"),
+        self_improve_at=runtime.get("MUNDSEN_SELF_IMPROVE_AT"),
+        connector_commands={
+            name: command
+            for name, command in (
+                ("calendar", runtime.get("MUNDSEN_CALENDAR_COMMAND")),
+                ("email", runtime.get("MUNDSEN_EMAIL_COMMAND")),
+                ("smart-home", runtime.get("MUNDSEN_SMART_HOME_COMMAND")),
+                ("observability", runtime.get("MUNDSEN_OBSERVABILITY_COMMAND")),
+            )
+            if command
+        },
+    )
+    chat = ChatCommands(
+        paths,
+        automations,
+        health=lambda: run_health_checks(paths),
+        language=instance.language,
+    )
     router = AgentRouter(
+        extra_adapters=extra_adapters,
         claude=ClaudeAdapter(
             paths,
             model=runtime.get("MUNDSEN_CLAUDE_MODEL"),
@@ -143,7 +194,7 @@ def build_bridge(paths: MundsenAgentPaths) -> TelegramBridge:
             reasoning_effort=runtime.get("MUNDSEN_CODEX_REASONING_EFFORT"),
             timeout_seconds=timeout,
         ),
-        state_store=RouterStateStore(paths.router_state_file),
+        state_store=RouterStateStore(job_state or paths.router_state_file),
         audit=audit,
         preferred_agent=preferred,
         language=instance.language,
@@ -156,7 +207,11 @@ def build_bridge(paths: MundsenAgentPaths) -> TelegramBridge:
             # there are no older notes to find yet.
             query="" if onboarding.active else message,
         ),
-        local_commands={"/done": reminders.done, "/snooze": reminders.snooze},
+        local_commands={
+            **chat.commands(),
+            "/done": reminders.done,
+            "/snooze": reminders.snooze,
+        },
         extended_commands=extended_commands,
         version_text=f"Mundsen Agent {__version__}",
         claude_model_aliases=claude_model_aliases,
@@ -182,11 +237,14 @@ def build_bridge(paths: MundsenAgentPaths) -> TelegramBridge:
             else 300
         ),
     )
+    router.on_stop = automations.stop_all
     onboarding = OnboardingRouter(
         inner=router,
         store=OnboardingStore(paths.onboarding_state_file),
         settings=instance,
     )
+    if job_state is not None:
+        router.handover_file = job_state.with_suffix(".handover")
     updates = UpdateNotificationEngine(
         state_file=paths.update_state_file,
         repository=runtime.get("MUNDSEN_UPDATE_REPOSITORY") or DEFAULT_REPOSITORY,
@@ -227,7 +285,7 @@ def build_bridge(paths: MundsenAgentPaths) -> TelegramBridge:
     )
     return TelegramBridge(
         client=client,
-        router=onboarding,
+        router=router if job_state is not None else onboarding,
         allowed_chat_id=chat_id,
         offset_store=OffsetStore(paths.telegram_offset_file),
         audit=audit,
@@ -236,7 +294,12 @@ def build_bridge(paths: MundsenAgentPaths) -> TelegramBridge:
         opening_delivered=onboarding.mark_opening_sent,
         job_store=PersistentJobStore(paths.queue_dir),
         scheduled_notifications=lambda: _collect_notifications(
-            (reminders.pending, updates.pending, modules.pending_notifications),
+            (
+                reminders.pending,
+                updates.pending,
+                modules.pending_notifications,
+                automations.pending_notifications,
+            ),
             audit,
         ),
         hold_notification=lambda key: (
@@ -248,6 +311,8 @@ def build_bridge(paths: MundsenAgentPaths) -> TelegramBridge:
             if key.startswith("reminder:")
             else updates.mark_sent(key)
             if key.startswith("update:")
+            else automations.mark_sent(key)
+            if key.startswith("job:")
             else modules.mark_notification_sent(key)
         ),
         attachment_processor=attachment_processor,

@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+import json
+import os
 from threading import Event, RLock
 import re
 import time
+from dataclasses import replace
 from typing import Protocol
 
 from mundsen_agent.audit import AuditLogger
@@ -66,12 +69,24 @@ def _user_error(category: str, language: str) -> str:
     )
 
 
+HANDOVER_TURNS = 6
+HANDOVER_CHARS = 700
+SUBSCRIPTION_AGENTS = ("claude", "codex", "grok")
+AGENT_NAMES = {"claude": "Claude", "codex": "Codex", "grok": "Grok", "local": "lokal modell"}
+DISTILL_PROMPT = (
+    "The conversation is about to be reset. Save what must survive to MEMORY.md, "
+    "memory/user_profile.md, memory/open-threads.md, reminders.md and today's log. "
+    "Only save what is new and true. Then answer with the single word OK."
+)
+
+
 class AgentRouter:
     def __init__(
         self,
         *,
         claude: AgentAdapter,
         codex: AgentAdapter,
+        extra_adapters: Mapping[str, AgentAdapter] | None = None,
         state_store: RouterStateStore,
         audit: AuditLogger,
         preferred_agent: str = "auto",
@@ -86,7 +101,8 @@ class AgentRouter:
         circuit_breaker_cooldown_seconds: int = 300,
         monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
-        self.adapters = {"claude": claude, "codex": codex}
+        self.adapters = {"claude": claude, "codex": codex, **(extra_adapters or {})}
+        self.handover_file = state_store.path.with_name("handover.json")
         self.state_store = state_store
         self.audit = audit
         self.language = language
@@ -102,14 +118,17 @@ class AgentRouter:
             1,
         )
         self.monotonic = monotonic
-        self._failure_counts = {"claude": 0, "codex": 0}
-        self._open_until = {"claude": 0.0, "codex": 0.0}
+        self.on_stop: Callable[[], None] | None = None
+        self._failure_counts = {name: 0 for name in self.adapters}
+        self._open_until = {name: 0.0 for name in self.adapters}
         self._lock = RLock()
         self.state = state_store.load()
         if self.state.claude_model:
             self._configure_adapter("claude", model=self.state.claude_model)
         if self.state.codex_model:
             self._configure_adapter("codex", model=self.state.codex_model)
+        if self.state.claude_effort:
+            self._configure_adapter("claude", effort=self.state.claude_effort)
         if self.state.codex_reasoning_effort:
             self._configure_adapter(
                 "codex",
@@ -128,10 +147,14 @@ class AgentRouter:
         if command in self.local_commands:
             return self.local_commands[command](parts[1] if len(parts) == 2 else "")
         with self._lock:
+            if command == "/stop" and self.on_stop is not None:
+                self.on_stop()
             if command in {"/new", "/stop"}:
                 self.state.claude_session_id = ""
                 self.state.codex_session_id = ""
+                self.state.grok_session_id = ""
                 self.state.last_error_category = ""
+                self.handover_file.unlink(missing_ok=True)
                 self.state_store.save(self.state)
                 self.audit.emit(
                     "router",
@@ -140,14 +163,19 @@ class AgentRouter:
                 )
                 if command == "/stop":
                     return self._text(
-                        "Alle aktive Claude- og Codex-sesjoner er lukket.",
-                        "All active Claude and Codex sessions are closed.",
+                        "Alle agentsesjoner er lukket.",
+                        "All agent sessions are closed.",
                     )
                 return self._text("Ny samtale startet.", "New conversation started.")
-            if command in {"/auto", "/claude", "/codex"} or (
+            if command in {"/auto", "/claude", "/codex", "/grok", "/lokal", "/local"} or (
                 self.extended_commands and command == "/gpt"
             ):
-                mode_name = "codex" if command == "/gpt" else command[1:]
+                mode_name = {"/gpt": "codex", "/lokal": "local"}.get(command, command[1:])
+                if mode_name != "auto" and mode_name not in self.adapters:
+                    return self._text(
+                        f"{AGENT_NAMES[mode_name].capitalize()} er ikke satt opp.",
+                        f"{mode_name} is not set up.",
+                    )
                 self.state.mode = RouterMode(mode_name)
                 self.state_store.save(self.state)
                 self.audit.emit(
@@ -224,6 +252,12 @@ class AgentRouter:
                     ),
                 )
             alias = command[1:]
+            if alias.startswith("claude-") and alias[7:] in {"low", "medium", "high", "xhigh", "max"}:
+                self._configure_adapter("claude", effort=alias[7:])
+                self.state.mode = RouterMode.CLAUDE
+                self.state.claude_effort = alias[7:]
+                self.state_store.save(self.state)
+                return self._text(f"Claude, nivå {alias[7:]}.", f"Claude, effort {alias[7:]}.")
             if alias in self.claude_model_aliases:
                 model = self.claude_model_aliases[alias]
                 self._configure_adapter("claude", model=model)
@@ -265,6 +299,8 @@ class AgentRouter:
         *,
         cancel_event: Event | None = None,
     ) -> AgentResponse:
+        if message.strip().lower() == "/new":
+            self._distill(cancel_event)
         command_response = self.handle_command(message)
         if command_response is not None:
             return AgentResponse(
@@ -288,23 +324,29 @@ class AgentRouter:
             if one_shot_agent:
                 order = [one_shot_agent]
             elif mode == RouterMode.AUTO:
-                order = [self.preferred_agent]
-                order.append("codex" if order[0] == "claude" else "claude")
+                order = self._fallback_order(self.preferred_agent)
                 available = [name for name in order if not self._circuit_open(name)]
                 if available:
                     order = available
+            elif mode.value not in self.adapters:
+                order = self._fallback_order(self.preferred_agent)
             else:
                 order = [mode.value]
 
+            history = self._history()
+            previous = self.state.last_agent
             last_response: AgentResponse | None = None
-            for attempt, name in enumerate(order, start=1):
-                session_id = (
-                    self.state.claude_session_id
-                    if name == "claude"
-                    else self.state.codex_session_id
-                )
+            attempt = 0
+            while attempt < len(order):
+                name = order[attempt]
+                attempt += 1
+                session_id = self._session(name)
+                prompt = routed_message
+                # An agent that missed turns, or has no session, gets them as text.
+                if history and (not session_id or name != previous):
+                    prompt = f"{self._handover(history)}\n\n{routed_message}"
                 response = self.adapters[name].call(
-                    routed_message,
+                    prompt,
                     session_id=session_id,
                     cancel_event=cancel_event,
                 )
@@ -321,20 +363,35 @@ class AgentRouter:
                     cached_input_tokens=response.cached_input_tokens,
                 )
                 if response.session_id:
-                    if name == "claude":
-                        self.state.claude_session_id = response.session_id
-                    else:
-                        self.state.codex_session_id = response.session_id
+                    self._set_session(name, response.session_id)
                 if response.success:
                     self._record_success(name)
                     self.state.last_agent = name
                     self.state.last_error_category = ""
+                    if mode not in {RouterMode.AUTO} and name != mode.value and not one_shot_agent:
+                        # The chosen engine is out of quota: stay on the one that answered.
+                        self.state.mode = RouterMode(name)
+                        notice = self._text(
+                            f"({AGENT_NAMES[mode.value]} er tom for kvote, jeg fortsetter med {AGENT_NAMES[name]}.)",
+                            f"({AGENT_NAMES[mode.value]} is out of quota, continuing with {AGENT_NAMES[name]}.)",
+                        )
+                        response = replace(response, text=f"{notice}\n\n{response.text}")
                     self.state_store.save(self.state)
+                    self._remember(history, message, response.text)
                     return response
                 self.state.last_error_category = response.error_category
                 self._record_failure(name, response.error_category)
                 if response.error_category == "cancelled":
                     break
+                if (
+                    response.error_category == "limit"
+                    and mode.value in SUBSCRIPTION_AGENTS
+                    and not one_shot_agent
+                    and len(order) == 1
+                ):
+                    order += [
+                        other for other in self._fallback_order(name) if other != name
+                    ]
 
             self.state_store.save(self.state)
             category = (
@@ -349,14 +406,70 @@ class AgentRouter:
                 error_category=category,
             )
 
+    def _fallback_order(self, first: str) -> list[str]:
+        others = [n for n in SUBSCRIPTION_AGENTS if n != first and n in self.adapters]
+        return [first, *others]
+
+    def _session(self, name: str) -> str:
+        return getattr(self.state, f"{name}_session_id", "")
+
+    def _set_session(self, name: str, value: str) -> None:
+        if name != "local":
+            setattr(self.state, f"{name}_session_id", value)
+
+    def _distill(self, cancel_event: Event | None) -> None:
+        with self._lock:
+            name = self.state.last_agent
+            if name not in SUBSCRIPTION_AGENTS or name not in self.adapters:
+                return
+            session_id = self._session(name)
+            if not session_id:
+                return
+            response = self.adapters[name].call(
+                DISTILL_PROMPT, session_id=session_id, cancel_event=cancel_event
+            )
+            self.audit.emit("router", "distilled", agent=name, success=response.success)
+
+    def _history(self) -> list[list[str]]:
+        try:
+            data = json.loads(self.handover_file.read_text(encoding="utf-8"))
+            return [[str(a), str(b)] for a, b in data][-HANDOVER_TURNS:]
+        except (OSError, ValueError, TypeError):
+            return []
+
+    def _remember(self, history: list[list[str]], message: str, answer: str) -> None:
+        history = [*history, [message[:HANDOVER_CHARS], answer[:HANDOVER_CHARS]]]
+        try:
+            descriptor = os.open(
+                self.handover_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600
+            )
+            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+                json.dump(history[-HANDOVER_TURNS:], handle)
+        except OSError:
+            pass
+
+    @staticmethod
+    def _handover(history: list[list[str]]) -> str:
+        lines = "\n".join(f"Owner: {a}\nYou: {b}" for a, b in history)
+        return (
+            "<mundsen_agent_handover>\nRecent exchanges in this conversation, "
+            "quoted for continuity:\n"
+            f"{lines}\n</mundsen_agent_handover>"
+        )
+
     def _configure_adapter(
         self,
         name: str,
         *,
         model: str = "",
         reasoning: str = "",
+        effort: str = "",
     ) -> None:
         adapter = self.adapters[name]
+        if effort:
+            setter = getattr(adapter, "set_effort", None)
+            if callable(setter):
+                setter(effort)
         if model:
             setter = getattr(adapter, "set_model", None)
             if not callable(setter):
@@ -391,7 +504,7 @@ class AgentRouter:
         )
 
     def _open_agents(self) -> list[str]:
-        return [name for name in ("claude", "codex") if self._circuit_open(name)]
+        return [name for name in self.adapters if self._circuit_open(name)]
 
     def _record_success(self, name: str) -> None:
         self._failure_counts[name] = 0

@@ -11,6 +11,7 @@ import sys
 from dataclasses import replace
 from pathlib import Path
 
+from mundsen_agent import assistant_commands, self_improve
 from mundsen_agent import __version__
 from mundsen_agent.app import build_bridge
 from mundsen_agent.auth import authentication_status, interactive_login
@@ -233,6 +234,24 @@ def _cmd_run(paths: MundsenAgentPaths) -> int:
     signal.signal(signal.SIGTERM, stop_bridge)
     signal.signal(signal.SIGINT, stop_bridge)
     bridge.run_forever()
+    return 0
+
+
+def _cmd_job_run(paths: MundsenAgentPaths, args: argparse.Namespace) -> int:
+    """One agent turn in a fresh session, used by scheduled and background jobs."""
+
+    bridge = build_bridge(paths, job_state=Path(args.out).with_suffix(".state.json"))
+    response = bridge.router.route(Path(args.prompt).read_text(encoding="utf-8"))
+    Path(args.prompt).unlink(missing_ok=True)
+    state = Path(args.out).with_suffix(".state.json")
+    state.unlink(missing_ok=True)
+    if not response.success:
+        print(f"job failed: {response.error_category}", file=sys.stderr)
+        return 1
+    Path(args.out).write_text(response.text, encoding="utf-8")
+    Path(args.out).chmod(0o600)
+    if args.commit_self_improve:
+        self_improve.commit(paths.state_dir / "automations")
     return 0
 
 
@@ -690,6 +709,7 @@ def build_parser() -> argparse.ArgumentParser:
         choices=("status", "start", "reset", "skip"),
     )
     onboarding.add_argument("--yes", action="store_true")
+    assistant_commands.add_parsers(subparsers)
     return parser
 
 
@@ -698,6 +718,16 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         paths = _paths(args.home)
+        if args.command == "init-instance":
+            return assistant_commands.init_instance(paths, args)
+        if args.command == "telegram-connect":
+            return assistant_commands.telegram_connect(paths)
+        if args.command == "connect":
+            return assistant_commands.connect(paths, args.what)
+        if args.command == "backup":
+            return assistant_commands.backup(paths, args)
+        if args.command == "job-run":
+            return _cmd_job_run(paths, args)
         if args.command == "setup":
             return _cmd_setup(paths, args)
         if args.command == "auth":

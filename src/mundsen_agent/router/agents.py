@@ -122,6 +122,7 @@ class ClaudeAdapter:
             executable or paths.provider_home / ".local" / "bin" / "claude"
         )
         self.model = model.strip()
+        self.effort = ""
         self.timeout_seconds = timeout_seconds
         self.runner = runner
         # Validate at construction so an unconfirmed external capability stops
@@ -134,6 +135,11 @@ class ClaudeAdapter:
         if len(value) > 120 or any(ord(character) < 32 for character in value):
             raise ValueError("invalid Claude model identifier")
         self.model = value
+
+    def set_effort(self, effort: str) -> None:
+        if effort not in {"low", "medium", "high", "xhigh", "max"}:
+            raise ValueError("invalid Claude effort")
+        self.effort = effort
 
     def call(
         self,
@@ -157,6 +163,8 @@ class ClaudeAdapter:
         ]
         if self.model:
             command.extend(("--model", self.model))
+        if self.effort:
+            command.extend(("--effort", self.effort))
         if session_id:
             command.extend(("--resume", session_id))
         try:

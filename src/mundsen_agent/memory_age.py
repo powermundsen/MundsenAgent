@@ -42,7 +42,7 @@ STATE_FILENAME = "memory_age.json"
 LOCK_FILENAME = "memory_age.lock"
 
 DATE_PATTERN = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
-KEYWORDS = ("gjenstår", "venter på", "midlertidig")
+KEYWORDS = ("gjenstår", "venter på", "midlertidig", "waiting for", "for now")
 
 MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MiB
 

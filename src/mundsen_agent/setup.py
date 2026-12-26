@@ -51,6 +51,16 @@ RUNTIME_DEFAULTS: dict[str, str] = {
     "MUNDSEN_OBSERVABILITY_NOTIFICATIONS": "0",
     "MUNDSEN_SMART_HOME_COMMAND": "",
     "MUNDSEN_SMART_HOME_NOTIFICATIONS": "0",
+    "MUNDSEN_EMAIL_COMMAND": "",
+    "MUNDSEN_EMAIL_NOTIFICATIONS": "0",
+    "MUNDSEN_GROK": "0",
+    "MUNDSEN_GROK_COMMAND": "",
+    "MUNDSEN_GROK_MODEL": "",
+    "MUNDSEN_LOCAL_MODEL": "",
+    "MUNDSEN_BACKUP_AT": "03:30",
+    "MUNDSEN_BACKUP_DIR": "",
+    "MUNDSEN_BACKUP_PASSPHRASE_FILE": "",
+    "MUNDSEN_SELF_IMPROVE_AT": "",
     "MUNDSEN_UPDATE_CHECK": "1",
     "MUNDSEN_UPDATE_REPOSITORY": "powermundsen/MundsenAgent",
 }
@@ -149,6 +159,7 @@ def create_instance(
             paths.instance_dir,
             paths.instance_dir / "memory",
             paths.instance_dir / "skills",
+            paths.instance_dir / "skill-drafts",
         )
     )
     files = {
@@ -156,6 +167,7 @@ def create_instance(
         paths.instance_dir / "AGENTS.md": _template("AGENTS.md.tmpl", settings),
         paths.instance_dir / "CLAUDE.md": _template("CLAUDE.md.tmpl", settings),
         paths.instance_dir / "AUTONOMY.md": _template("AUTONOMY.md.tmpl", settings),
+        paths.instance_dir / "schedule.md": _template("schedule.md.tmpl", settings),
         paths.instance_dir / "MEMORY.md": "# Memory\n\n",
         paths.instance_dir / "TODO.md": "# TODO\n\n",
         paths.instance_dir / "reminders.md": (

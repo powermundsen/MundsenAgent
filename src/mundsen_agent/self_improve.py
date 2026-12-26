@@ -239,7 +239,7 @@ def commit(state_dir: str | Path) -> int:
         data = _read_state(state_dir)
         if not data["pending"]:
             return EXIT_COMMIT_MISSING
-        data["committed"] = dict(data["pending"])
+        data["committed"].update(data["pending"])
         data["pending"] = {}
         _write_state(state_dir, data)
     return EXIT_OK
