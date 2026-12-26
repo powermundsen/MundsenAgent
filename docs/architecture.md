@@ -1,75 +1,78 @@
-# Arkitektur
+# Architecture
 
-## Formål
+## Purpose
 
-Arkitekturen skal gjøre det mulig å dele og oppgradere assistentkode uten å
-dele eller overskrive mennesket som bruker den.
+The architecture makes it possible to share and upgrade assistant code without
+sharing or overwriting the person who uses it.
 
-## Lag og eierskap
+## Layers and ownership
 
-### 1. Mundsen Agent-kjerne
+### 1. Mundsen Agent core
 
-Kjernen er versjonert og read-only under normal drift:
+The core is versioned and read-only during normal operation:
 
-- Telegram-bridge og kø
-- agentrouter og fallback
-- sesjonskontinuitet og kommandohåndtering
-- felles runtime-, path- og konfigurasjonskode
-- installer, updater, migreringsport og health check
-- standardmoduler og standardskills
+- Telegram bridge and queue
+- agent router and fallback
+- session continuity and command handling
+- shared runtime, path and configuration code
+- installer, updater, migration gate and health check
+- standard modules and standard skills
 
-Kjernen skal ikke inneholde en ferdig persona eller ekte brukerdata.
+The core contains no ready-made persona and no real user data.
 
-### 2. Personlig instans
+### 2. Personal instance
 
-Instansen opprettes én gang og eies av brukeren:
+The instance is created once and owned by the user:
 
 - `instance.yaml`
-- `AGENTS.md` og `CLAUDE.md`
-- `MEMORY.md`, `TODO.md` og `reminders.md`
-- `memory/user_profile.md` og `memory/open-threads.md`
-- lokale modulvalg og private skills
+- `AGENTS.md`, `CLAUDE.md` and `AUTONOMY.md`
+- `MEMORY.md`, `TODO.md`, `reminders.md` and `schedule.md`
+- `memory/user_profile.md` and `memory/open-threads.md`
+- private skills, and drafts waiting in `skill-drafts/`
 
-Maler brukes bare ved opprettelse. En senere Mundsen Agent-release kan tilby en diff
-eller migrering, men skal ikke regenerere og overskrive filene.
+Templates are used only at creation. A later Mundsen Agent release may offer a
+diff or a migration, but must not regenerate and overwrite the files.
 
-### 3. Runtime og hemmeligheter
+### 3. Runtime and secrets
 
-Runtime ligger utenfor både release og instans:
+Runtime lives outside both the release and the instance:
 
-- Claude- og Codex-sesjons-ID-er
-- Telegram offset, jobbkø og avbruddsstate
-- vedlegg og midlertidige visualiseringer
-- lokalt auditspor og diagnostikk
-- token, deploy key og integrasjonscredential
+- Claude, Codex and Grok session IDs
+- Telegram offset, job queue and interruption state
+- attachments and temporary visualizations
+- local audit trail and diagnostics
+- tokens, deploy key and integration credentials
 
-Runtime kan slettes og bygges opp igjen uten å slette den personlige instansen.
-Hemmeligheter skal ikke inngå i backup som standard.
+Runtime can be deleted and rebuilt without deleting the personal instance. Note
+that the default location for instance backups is `state/backups/instance/`, so
+move those first if you want to keep them. Secrets are not part of backups by
+default.
 
-## Avhengighetsretning
+## Direction of dependencies
 
 ```text
-Eksterne tjenester
+External services
         ^
-        | eksplisitt aktivert modul
+        | explicitly enabled module
         |
-Bridge -> Router -> Agent-CLI
+Bridge -> Router -> Agent CLI
    |         |          |
    +---------+----------+
              |
-       Runtime-grensesnitt
+       Runtime interface
           /         \
- Instansleser     Lokal state
+ Instance reader   Local state
 ```
 
-Kjernen kjenner bare generiske grensesnitt. En modul kan avhenge av kjernen,
-men kjernen skal ikke importere en valgfri modul direkte. Personlig instans er
-data, ikke Python-kode som kjernen muterer.
+The core knows only generic interfaces. A module may depend on the core, but the
+bridge and router do not import optional modules directly. (The CLI does import
+`local-health` for its `training` command.) The personal instance is data, not
+Python code that the core mutates.
 
-## Katalogmodell i den portable installasjonen
+## Directory layout of the portable installation
 
 ```text
-<valgt Mundsen Agent-katalog>/
+<chosen Mundsen Agent directory>/
 ├── releases/
 │   ├── 0.2.0/
 │   └── 0.3.0/
@@ -78,13 +81,14 @@ data, ikke Python-kode som kjernen muterer.
 │   ├── instance.yaml
 │   ├── AGENTS.md
 │   ├── CLAUDE.md
+│   ├── AUTONOMY.md
 │   ├── MEMORY.md
 │   ├── TODO.md
 │   ├── reminders.md
+│   ├── schedule.md
 │   ├── memory/
-│   └── skills/
-├── providers/home/.claude/skills/ -> administrerte skill-lenker
-├── providers/home/.agents/skills/ -> administrerte skill-lenker
+│   ├── skills/
+│   └── skill-drafts/
 ├── config/
 │   ├── runtime.env
 │   └── secrets.env
@@ -92,122 +96,140 @@ data, ikke Python-kode som kjernen muterer.
 │   ├── sessions/
 │   ├── queue/
 │   ├── attachments/
+│   ├── automations/
 │   ├── backups/
 │   ├── modules/local-health/
 │   └── logs/
 ├── providers/
+│   └── home/
+│       ├── .claude/skills/   -> managed skill links
+│       └── .agents/skills/   -> managed skill links
+├── service/
+├── cache/
 ├── tools/
 └── bin/
 ```
 
-Stiene skal kunne overstyres for tester. Ingen komponent får slå opp en ekte
-hjemmekatalog ved importtid.
+Paths can be overridden for tests. No component may look up a real home
+directory at import time.
 
-## Konfigurasjon
+## Configuration
 
-`instance.yaml` er den lille, versjonerte brukerrettede kontrakten. Skjema 1
-inneholder:
+`instance.yaml` is the small, versioned, user-facing contract. Schema 1
+contains:
 
-- skjemaversjon og assistentnavn
-- språk, tidssone, tone og teknisk nivå
-- foretrukket agent
+- schema version and assistant name
+- language, timezone, tone and technical level
+- preferred agent (`auto`, `claude` or `codex`)
 
-Hemmeligheter refereres med miljøvariabelnavn, aldri som verdier.
-Runtimekonfigurasjon valideres før bridge starter.
+It contains no secrets. Those live in `config/secrets.env` and are referred to
+by environment variable name. Runtime configuration is validated before the
+bridge starts.
 
-## Telegram-flyt
+## Telegram flow
 
-1. Long polling henter en oppdatering.
-2. Chat-ID kontrolleres før innhold prosesseres.
-3. Kommandoer som `/kill`, `/stop`, `/new`, `/status` og modellvalg håndteres.
-   `/stop` avbryter aktivt prosesstre, tømmer den vedvarende køen og lukker
-   begge provider-sesjonene før neste melding kan routes.
-4. Vanlige meldinger lagres på disk før Telegram-offset oppdateres.
-5. En avbrytbar FIFO-arbeider gjenopptar usendte jobber etter restart.
-6. Router velger Claude eller Codex og injiserer en begrenset allowlist av
-   profil, åpne tråder, minne og påminnelser. Hver del har reservert plass, og
-   en utrygg fil utelates uten å stoppe svaret.
-7. Responsen lagres før sending, deles i Telegram-kompatible biter og fortsetter
-   fra neste usendte tekstbit eller visualiseringsartefakt ved sendefeil.
-8. Et gjentatt typing-signal viser aktivitet under lange agentkall.
-9. Operasjonell metadata logges lokalt uten meldingstekst.
+1. Long polling fetches an update.
+2. The chat ID is checked before any content is processed.
+3. `/kill` and `/stop` are handled immediately. `/stop` cancels the active
+   process tree, empties the persistent queue and closes all agent sessions
+   before the next message can be routed.
+4. Other messages, commands included, are stored on disk before the Telegram
+   offset is updated.
+5. A cancellable FIFO worker resumes unsent jobs after a restart. Commands such
+   as `/new`, `/status` and model selection are answered by the router.
+6. The router picks Claude or Codex (or Grok or a local model when set up) and
+   injects a limited allowlist of profile, open threads, memory, reminders and
+   today's log. Each part has a reserved share, and an unsafe file is left out
+   without stopping the reply.
+7. The response is stored before sending, split into Telegram-compatible chunks
+   and, after a send failure, resumed from the next unsent text chunk or
+   visualization artifact.
+8. A repeated typing signal shows activity during long agent calls.
+9. Operational metadata is logged locally without message text.
 
-Private vedlegg, lokal transkribering, inline visualiseringer og redigert
-progressmelding ligger bak uavhengige feature-flagg. De inngår ikke i flyten
-eller dataområdet før de er eksplisitt aktivert i `MUNDSEN_FEATURES`.
+Private attachments, local transcription, inline visualizations and the edited
+progress message sit behind independent feature flags. They are not part of the
+flow or the data footprint until they are explicitly enabled in
+`MUNDSEN_FEATURES`.
 
-## Oppgraderingsgrense
+## Upgrade boundary
 
-Updateren har skrivetilgang til releasekatalogen, `current`-pekeren og sin egen
-backupmetadata. Den har ikke generell skrivetilgang til personlige filer.
+The updater may write to the release directory, the `current` pointer and its
+own backup metadata. It has no general write access to personal files.
 
-0.3.0 avviser alle releaser som deklarerer migrering. En senere migreringsmotor
-må:
+0.3.0 rejects every release that declares a migration. A later migration engine
+must:
 
-- være deklarert i releasemanifestet
-- vise hvilke instansfiler og skjema som berøres
-- ta backup
-- kreve eksplisitt godkjenning
-- være idempotent og ha rollbacksteg
+- be declared in the release manifest
+- show which instance files and schema are affected
+- take a backup
+- require explicit approval
+- be idempotent and have a rollback step
 
 ## Skills
 
-Kanoniske, delbare skills ligger i releasen. Private skills ligger i
-`instance/skills/`. Ved setup og servicestart validerer Mundsen Agent navn og
-`SKILL.md`, avviser kollisjoner og lager bare egne administrerte symlinker til
-providerens dokumenterte discovery-stier. Urelaterte provider-skills røres
-ikke. En releaseoppgradering endrer ikke innhold i private skills.
+Canonical, shareable skills live in the release. Private skills live in
+`instance/skills/`. At setup and service start, Mundsen Agent validates names
+and `SKILL.md`, handles name collisions, and creates only its own managed
+symlinks to the providers' documented discovery paths. Unrelated provider skills
+are not touched. A release upgrade does not change the content of private
+skills.
 
-## Moduler
+## Modules
 
-Telegram og agentrouting er del av minimumskjernen. Valgfrie moduler
-registreres gjennom et lite grensesnitt for eksplisitt konfigurasjon,
-planlagte lokale jobber, begrenset agentkontekst, varsler og health check.
-Moduler er av som standard og aktiveres i `MUNDSEN_MODULES`.
+Telegram and agent routing are part of the minimum core. Optional modules are
+registered through a small interface for explicit configuration, scheduled local
+jobs, limited agent context, notifications and health checks. Modules are off by
+default and enabled in `MUNDSEN_MODULES`.
 
-Første referansemodul er `local-health`. Den streamer utvalgte treningsevents
-fra en Apple Health XML-eksport til en privat SQLite-database, og genererer et
-begrenset Markdown-/JSON-sammendrag. Bare Markdown-sammendraget injiseres i
-agentkonteksten. Rå XML og SQLite sendes ikke til agenten.
+The first reference module is `local-health`. It streams selected training
+events from an Apple Health XML export into a private SQLite database and
+generates a limited Markdown and JSON summary. Only the Markdown summary is
+injected into agent context. Raw XML and SQLite are not sent to the agent.
 
-Kalender, morgenbrief, observability og smarthjem har generiske,
-leverandøruavhengige connectorplasser i samme register. De inneholder ingen
-backend eller credentials. En aktiv connector kan bare levere begrenset
-kontekst, health og eksplisitt aktivert varsling gjennom én lokal executable.
-Skriving og kontrollhandlinger er utenfor kontrakten.
+Calendar, email, morning brief, observability and smart home have generic,
+vendor-neutral connector slots in the same registry. They contain no
+credentials. Read-only calendar (ICS) and email (IMAP) connectors are bundled,
+and the other slots need your own program. An active connector can only provide
+limited context, health and explicitly enabled notifications through one local
+executable. Writing and control actions are outside the contract.
 
-En modul skal ikke kunne lese en annen moduls credential eller data med mindre
-det er en dokumentert, eksplisitt konfigurert kobling.
+A module must not be able to read another module's credentials or data unless it
+is a documented, explicitly configured connection.
 
 ## Features
 
-Features endrer bridge-, router- eller kontekstadferd uten å representere en
-egen datakilde. Det sentrale registeret deklarerer navn, avhengigheter og
-obligatorisk konfigurasjon. Ukjente navn, duplikater og manglende avhengigheter
-avvises før bridgen starter. Innstillinger for en avslått feature tolkes ikke.
+Features change bridge, router or context behaviour without representing a data
+source of their own. The central registry declares names, dependencies and
+required configuration. Unknown names, duplicates and missing dependencies are
+rejected before the bridge starts. Settings for a disabled feature are not
+interpreted.
 
-Nye runtimefunksjoner skal legges til i registeret og bak én avgrenset
-implementasjon, med health, test, dataflyt og avskrudd standard. Se
-[`features.md`](features.md). Datakilder og planlagte integrasjoner skal bruke
-modulregisteret og kontrakten i [`connectors.md`](connectors.md).
+New runtime functions are added to the registry and behind one bounded
+implementation, with health check, tests, data flow and a disabled default. See
+[`features.md`](features.md). Data sources and planned integrations use the
+module registry and the contract in [`connectors.md`](connectors.md).
 
-## Referanseplattform
+## Reference platform
 
-Første plattform er native macOS på både eldre Intel Mac og Apple Silicon.
-Bridge kjører som LaunchAgent hos en vanlig, upriviligert bruker. En egen lokal
-runtimebruker anbefales slik at assistenten ikke automatisk får tilgang til den
-vanlige brukerens filer.
+The first platform is native macOS on both Intel and Apple Silicon Macs. The
+bridge runs as a LaunchAgent under an ordinary, unprivileged user. A separate
+local runtime user is recommended so that the assistant does not automatically
+get access to your everyday user's files. A systemd user service exists for
+Linux.
 
-Mundsen Agent kjører ikke modellen lokalt. Claude Code og Codex CLI bruker
-abonnementsautentisering, så CPU-generasjon og GPU er ikke arkitekturkrav.
-Installerens preflight skal i stedet verifisere at de konkrete CLI-versjonene
-fungerer på maskinen.
+Claude Code and Codex CLI use subscription authentication, so no local model or
+GPU is required. A local Ollama model is an optional, chat-only engine. The
+installer's preflight checks operating system, CPU architecture, disk space,
+`curl` and `tar`. It does not test whether the CLI versions work; run
+`mundsen-agent health` after installing.
 
-Leverandørinstallasjonene får et tomt prosessmiljø med separate HOME-, XDG- og
-credentialkataloger. Dette hindrer at en Mundsen Agent-installasjon finner og endrer
-en annen npm- eller CLI-runtime gjennom den innloggede brukerens `PATH`.
+The vendor installations get an empty process environment with separate HOME,
+XDG and credential directories. This prevents a Mundsen Agent installation from
+finding and changing another npm or CLI runtime through the logged-in user's
+`PATH`.
 
-Lima/Linux-VM er en valgfri sterkere isolasjonsprofil, ikke
-referanseplattformens minimum. Portabilitet vurderes i koden, men støtte
-erklæres først når installasjon, tjenestehåndtering og rollback er testet på
-plattformen.
+A Lima Linux VM is an optional stronger isolation profile, not a minimum of the
+reference platform. Portability is considered in the code, but support is only
+declared once installation, service handling and rollback have been tested on
+the platform.

@@ -1,34 +1,35 @@
-# Oppgradering og rollback
+# Upgrade and rollback
 
-## Implementasjonsstatus
+## Implementation status
 
-Utviklingskandidaten kan oppdage siste stabile GitHub Release, hente og
-validere manifestet, laste ned arkivet med en eksplisitt kommando, verifisere
-SHA-256, bytte `current` atomisk og rulle tilbake. Den tar backup og hash av
-beskyttede filer, krever grønn health check før endring, verifiserer aktiv
-release etter restart og går automatisk tilbake ved feil.
+The development candidate can discover the latest stable GitHub Release, fetch
+and validate the manifest, download the archive with an explicit command, verify
+SHA-256, switch `current` atomically and roll back. It takes a backup and hashes
+protected files, requires a passing health check before any change, verifies the
+active release after restart and goes back automatically on failure.
 
-## Prinsipp
+## Principle
 
-Mundsen Agent oppgraderes bare fra en versjonert GitHub Release og bare etter
-eksplisitt godkjenning. `main`, tilfeldige commits og automatisk
-selvoppdatering er ikke gyldige produksjonskilder.
+Mundsen Agent is upgraded only from a versioned GitHub Release and only after
+explicit approval. `main`, arbitrary commits and automatic self-updating are not
+valid production sources.
 
-## Ukentlig sjekk
+## Weekly check
 
-Den lokale bridgen kan én gang i uken:
+The running bridge checks once a week (retrying after 12 hours if GitHub cannot
+be reached):
 
-1. Hente siste release-metadata.
-2. Sammenligne versjon med aktiv release.
-3. Verifisere at manifestformatet støttes.
-4. Presentere endringer, berørte moduler, sikkerhetsmerknader,
-   personvernkonsekvenser og migreringsbehov.
-5. Sende ett varsel og vente på en separat, eksplisitt installasjonskommando.
+1. Fetch the latest release metadata and manifest.
+2. Compare the version with the running one.
+3. Verify that the manifest format is supported.
+4. If there is a newer version, send one notification with the version, affected
+   modules, personal-data impact and number of migrations.
+5. Wait for a separate, explicit install command.
 
-Sjekken skal ikke sende lokal versjon, maskinidentitet, modulvalg eller
-bruksdata til Mundsen Agent.
+Set `MUNDSEN_UPDATE_CHECK=0` to turn the check off. It does not send your local
+version, machine identity, module choices or usage data.
 
-Manuell kontroll og nedlasting:
+Manual check and download:
 
 ```sh
 mundsen-agent update check
@@ -36,14 +37,18 @@ mundsen-agent update download
 mundsen-agent update install
 ```
 
-`check` henter bare release-JSON og manifest. `download` henter og verifiserer
-arkivet uten å aktivere det. `install` viser versjon, berørte moduler,
-persondataeffekt og migreringer før den bruker den eksisterende health-,
-backup- og rollbackflyten. Uten `--yes` kreves lokal bekreftelse.
+`check` fetches only the release JSON and manifest. `download` fetches and
+verifies the archive without activating it. `install` shows version, affected
+modules, personal-data impact and migrations before using the existing health,
+backup and rollback flow. Without `--yes`, local confirmation is required.
 
-## Releasemanifest
+A release you already have on disk is installed with
+`mundsen-agent upgrade <path to release-manifest.json>`, and you go back with
+`mundsen-agent rollback [version]`.
 
-`release-manifest.json` skal minst inneholde:
+## Release manifest
+
+`release-manifest.json` looks like this:
 
 ```json
 {
@@ -53,7 +58,7 @@ backup- og rollbackflyten. Uten `--yes` kreves lokal bekreftelse.
   "maximum_instance_schema": 1,
   "files": [
     {
-      "path": "mundsen-agent.tar.gz",
+      "path": "mundsen-agent-0.3.0.tar.gz",
       "sha256": "<sha256>"
     }
   ],
@@ -64,89 +69,92 @@ backup- og rollbackflyten. Uten `--yes` kreves lokal bekreftelse.
 }
 ```
 
-Manifest og publiserte filer skal hentes fra samme release. Checksums
-verifiseres før noe installeres.
+The manifest and published files are fetched from the same release. Checksums
+are verified before anything is installed.
 
-## Godkjent oppgradering
+## Approved upgrade
 
-Etter godkjenning gjør den lokale updateren:
+The local updater:
 
-1. Lese manifestets versjon, berørte moduler, datakonsekvens og migreringer.
-2. Kreve eksplisitt godkjenning.
-3. Kjøre health check mot aktiv release før noe endres.
-4. Ta backup av `instance.yaml`, runtimekonfigurasjon og hashoversikt.
-5. Registrere hash av alle personlige filer og secrets som ikke skal endres.
-6. Verifisere lokalt manifest, arkivchecksum og skjemakompatibilitet.
-7. Avvise releasen dersom den deklarerer en migrering. 0.3.0 har ingen
-   migreringsmotor.
-8. Installere til `<Mundsen Agent>/releases/<versjon>` og lagre et privat
-   filintegritetsmanifest.
-9. Bytte `<Mundsen Agent>/current` atomisk og restarte tjenesten når den er installert.
-10. Kjøre en ny health check og verifisere at beskyttede filer er uendret.
+1. Reads the manifest's version, affected modules, data impact and migrations.
+2. Requires explicit approval.
+3. Runs a health check against the active release before anything changes.
+4. Records a hash of the personal files, configuration and secrets that must not
+   change.
+5. Backs up `instance.yaml`, the runtime configuration and the hash overview.
+6. Verifies the local manifest, archive checksum and schema compatibility.
+7. Rejects the release if it declares a migration. 0.3.0 has no migration
+   engine.
+8. Installs into `<Mundsen Agent>/releases/<version>` and stores a private file
+   integrity manifest.
+9. Switches `<Mundsen Agent>/current` atomically and restarts the service when it
+   is installed.
+10. Runs a new health check and verifies that protected files are unchanged.
 
-Ved feil før atomisk bytte forblir gammel release aktiv. Ved feil etter bytte
-aktiveres og helsesjekkes den forrige releasen automatisk. Backupen beholdes
-for manuell kontroll. Siden migreringer avvises, kan 0.3.0 aldri delvis endre
-personlige data som del av en oppgradering.
+On failure before the atomic switch, the old release stays active. On failure
+after the switch, the previous release is activated and health-checked
+automatically. The backup is kept for manual inspection. Because migrations are
+rejected, 0.3.0 can never partially change personal data as part of an upgrade.
 
-## Avvist eller utsatt oppgradering
+## Declined or postponed upgrade
 
-Et nei eller manglende svar skal ikke endre runtime. Updateren kan lagre at
-versjonen er sett, men skal ikke skjule en senere sikkerhetsoppdatering.
+A "no" or no answer does not change the runtime. The updater may record that the
+version has been seen, but must not hide a later security update.
 
 ## Rollback
 
-Rollback velger en oppgitt eller forrige beholdt release, kontrollerer
-filintegritet, rollbackflagg og kompatibilitet med nåværende instansskjema.
-Før endringen kjøres health check, beskyttede filer hashes og en ny backup tas.
-Etter atomisk bytte restartes tjenesten og samme kontroller gjentas.
+Rollback selects the given or the previously kept release and checks file
+integrity, the rollback flag and compatibility with the current instance schema.
+Before the change, a health check is run, protected files are hashed and a new
+backup is taken. After the atomic switch the service is restarted and the same
+checks are repeated.
 
-Rollback krever eksplisitt godkjenning med mindre den nye releasen feiler sin
-første health check umiddelbart etter en allerede godkjent oppgradering. I det
-tilfellet kan updateren gå automatisk tilbake til den versjonen som nettopp var
-aktiv.
+Rollback requires explicit approval, unless the new release fails its first
+health check right after an already approved upgrade. In that case the updater
+can go back automatically to the version that was just active.
 
-## Beskyttede filer
+## Protected files
 
-Følgende ligger aldri i en releasepakke og skal ikke overskrives:
+The following are never in a release package and must not be overwritten:
 
-- `AGENTS.md` og `CLAUDE.md`
-- `MEMORY.md`, `TODO.md` og `reminders.md`
-- alt under instansens `memory/` og private `skills/`
-- secrets, sesjoner, vedlegg og samtalelogger
+- `AGENTS.md` and `CLAUDE.md`
+- `MEMORY.md`, `TODO.md` and `reminders.md`
+- everything under the instance's `memory/` and private `skills/`
+- secrets, sessions, attachments and conversation logs
 
-En release kan levere nye maler ved siden av eksisterende filer. Brukeren kan
-senere godkjenne en konkret, synlig sammenslåing.
+A release may ship new templates next to existing files. The user can later
+approve a concrete, visible merge.
 
-## GitHub-tilgang
+## GitHub access
 
-Det offentlige, saniterte repoet trenger ikke token for release discovery eller
-nedlasting. Repoeierens PAT eller andre delte credentials skal aldri
-installeres hos en bruker.
+The public, sanitized repository needs no token for release discovery or
+download. The repository owner's PAT or other shared credentials must never be
+installed on a user's machine.
 
-Ved en privat fork kan brukerens egen fine-grained credential legges som
-`MUNDSEN_GITHUB_TOKEN` i `config/secrets.env`. Et personlig eid privat repo gir
-imidlertid collaborator-skrivetilgang, ikke en egen read-only collaboratorrolle.
+For a private fork, the user's own fine-grained credential can be added as
+`MUNDSEN_GITHUB_TOKEN` in `config/secrets.env`. A personally owned private
+repository does, however, give collaborators write access, not a separate
+read-only collaborator role.
 
-## Bidrag fra brukere
+## Contributions from users
 
-Brukere skal kunne foreslå endringer, men aldri pushe direkte til `main`.
-Hold runtime-tokenet read-only (se over) og la bidrag gå gjennom en egen,
-eksplisitt godkjenning:
+Users should be able to propose changes, but never push directly to `main`. Keep
+the runtime token read-only (see above) and let contributions go through a
+separate, explicit approval:
 
-- **Offentlig repo:** brukeren forker og åpner pull request uten skrivetilgang
-  til originalens `main`.
-- **Privat fork:** inviter bare navngitte GitHub-kontoer, beskytt
-  `main` så langt kontoplanen tillater, og bruk feature branch + pull request.
-  Dette gir fortsatt bredere tilgang enn ønsket sluttmodell.
-- **Vil/kan de ikke bruke GitHub:** de sender en patch (`git format-patch` /
-  diff) som eieren gjennomgår og committer selv.
+- **Public repository:** the user forks and opens a pull request without write
+  access to the original's `main`.
+- **Private fork:** invite only named GitHub accounts, protect `main` as far as
+  the account plan allows, and use feature branch plus pull request. This still
+  gives broader access than the intended end model.
+- **If they will not or cannot use GitHub:** they send a patch
+  (`git format-patch` or a diff) that the owner reviews and commits.
 
-I alle tilfeller er det eieren som merger inn i Mundsen Agent. Ingen bruker får en
-delt administratorcredential.
+In all cases it is the owner who merges into Mundsen Agent. No user gets a shared
+administrator credential.
 
-## Oppbevaring
+## Retention
 
-Minst aktiv og forrige fungerende release beholdes. Backups får tidsstempel,
-versjon og skjema, og slettes bare etter dokumentert retention-policy eller
-eksplisitt brukerhandling.
+At least the active and the previous working release are kept. Upgrade backups
+get a timestamp and version, and are deleted only under a documented retention
+policy or by an explicit user action.

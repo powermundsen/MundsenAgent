@@ -28,51 +28,29 @@ class AgentAdapter(Protocol):
     ) -> AgentResponse: ...
 
 
-def _user_error(category: str, language: str) -> str:
-    norwegian = not language.lower().startswith("en")
+def _user_error(category: str) -> str:
     messages = {
-        "cancelled": (
-            "Jobben ble stoppet."
-            if norwegian
-            else "The active job was stopped."
-        ),
-        "timeout": (
-            "Agenten brukte for lang tid. Prøv igjen."
-            if norwegian
-            else "The agent timed out. Please try again."
-        ),
-        "auth": (
-            "Agenten må logges inn på nytt. Kjør `mundsen-agent auth all` lokalt."
-            if norwegian
-            else "The agent must sign in again. Run `mundsen-agent auth all` locally."
-        ),
+        "cancelled": "The active job was stopped.",
+        "timeout": "The agent timed out. Please try again.",
+        "auth": "The agent must sign in again. Run `mundsen-agent auth all` locally.",
         "cli_outdated": (
-            "Agentprogrammet er for gammelt for den trygge verktøygrensen og "
-            "må oppdateres lokalt."
-            if norwegian
-            else "The agent program is too old for the safe tool boundary and "
+            "The agent program is too old for the safe tool boundary and "
             "must be updated locally."
         ),
         "binary_missing": (
-            "En agent mangler. Kjør Mundsen Agent-installeren på nytt lokalt."
-            if norwegian
-            else "An agent is missing. Run the Mundsen Agent installer again locally."
+            "An agent is missing. Run the Mundsen Agent installer again locally."
         ),
     }
     return messages.get(
         category,
-        (
-            "Det oppsto en teknisk agentfeil. Detaljene er logget lokalt."
-            if norwegian
-            else "A technical agent error occurred. Details were logged locally."
-        ),
+        "A technical agent error occurred. Details were logged locally.",
     )
 
 
 HANDOVER_TURNS = 6
 HANDOVER_CHARS = 700
 SUBSCRIPTION_AGENTS = ("claude", "codex", "grok")
-AGENT_NAMES = {"claude": "Claude", "codex": "Codex", "grok": "Grok", "local": "lokal modell"}
+AGENT_NAMES = {"claude": "Claude", "codex": "Codex", "grok": "Grok", "local": "local model"}
 DISTILL_PROMPT = (
     "The conversation is about to be reset. Save what must survive to MEMORY.md, "
     "memory/user_profile.md, memory/open-threads.md, reminders.md and today's log. "
@@ -90,7 +68,6 @@ class AgentRouter:
         state_store: RouterStateStore,
         audit: AuditLogger,
         preferred_agent: str = "auto",
-        language: str = "nb",
         context_provider: Callable[[str], str] | None = None,
         local_commands: Mapping[str, Callable[[str], str]] | None = None,
         extended_commands: bool = False,
@@ -105,7 +82,6 @@ class AgentRouter:
         self.handover_file = state_store.path.with_name("handover.json")
         self.state_store = state_store
         self.audit = audit
-        self.language = language
         self.context_provider = context_provider
         self.local_commands = dict(local_commands or {})
         self.extended_commands = extended_commands
@@ -162,20 +138,15 @@ class AgentRouter:
                     success=True,
                 )
                 if command == "/stop":
-                    return self._text(
-                        "Alle agentsesjoner er lukket.",
-                        "All agent sessions are closed.",
-                    )
-                return self._text("Ny samtale startet.", "New conversation started.")
+                    return "All agent sessions are closed."
+                return "New conversation started."
             if command in {"/auto", "/claude", "/codex", "/grok", "/lokal", "/local"} or (
                 self.extended_commands and command == "/gpt"
             ):
                 mode_name = {"/gpt": "codex", "/lokal": "local"}.get(command, command[1:])
                 if mode_name != "auto" and mode_name not in self.adapters:
-                    return self._text(
-                        f"{AGENT_NAMES[mode_name].capitalize()} er ikke satt opp.",
-                        f"{mode_name} is not set up.",
-                    )
+                    agent_name = AGENT_NAMES[mode_name]
+                    return f"{agent_name[0].upper()}{agent_name[1:]} is not set up."
                 self.state.mode = RouterMode(mode_name)
                 self.state_store.save(self.state)
                 self.audit.emit(
@@ -184,10 +155,7 @@ class AgentRouter:
                     mode=self.state.mode.value,
                     success=True,
                 )
-                return self._text(
-                    f"Agentmodus: {self.state.mode.value}.",
-                    f"Agent mode: {self.state.mode.value}.",
-                )
+                return f"Agent mode: {self.state.mode.value}."
             if command == "/status":
                 extra = ""
                 if self.extended_commands:
@@ -205,51 +173,32 @@ class AgentRouter:
                         selected.append(f"circuit open: {', '.join(open_agents)}")
                     if selected:
                         extra = " " + "; ".join(selected) + "."
-                return self._text(
-                    (
-                        f"Modus: {self.state.mode.value}. "
-                        f"Siste agent: {self.state.last_agent or 'ingen'}."
-                        f"{extra}"
-                    ),
-                    (
-                        f"Mode: {self.state.mode.value}. "
-                        f"Last agent: {self.state.last_agent or 'none'}."
-                        f"{extra}"
-                    ),
+                return (
+                    f"Mode: {self.state.mode.value}. "
+                    f"Last agent: {self.state.last_agent or 'none'}."
+                    f"{extra}"
                 )
             if not self.extended_commands:
                 return None
             if command == "/version":
-                return self.version_text or self._text(
-                    "Versjonsinformasjon er ikke tilgjengelig.",
-                    "Version information is unavailable.",
-                )
+                return self.version_text or "Version information is unavailable."
             if command == "/models":
                 aliases = [
                     *(f"/{name} (Claude)" for name in sorted(self.claude_model_aliases)),
                     *(f"/{name} (Codex)" for name in sorted(self.codex_model_aliases)),
                 ]
                 reasoning = "/think minimal|low|medium|high|xhigh"
-                return self._text("Tilgjengelig: ", "Available: ") + ", ".join(
+                return "Available: " + ", ".join(
                     [*aliases, reasoning]
                 )
             if command == "/rollback":
                 reference = parts[1].strip() if len(parts) == 2 else ""
                 if reference and not re.fullmatch(r"[A-Za-z0-9._-]{1,80}", reference):
-                    return self._text(
-                        "Ugyldig versjonsreferanse.",
-                        "Invalid version reference.",
-                    )
+                    return "Invalid version reference."
                 suffix = f" {reference}" if reference else ""
-                return self._text(
-                    (
-                        "Rollback kjøres ikke fra Telegram. Kontroller health og kjør "
-                        f"`mundsen-agent rollback{suffix}` lokalt etter godkjenning."
-                    ),
-                    (
-                        "Rollback is not run from Telegram. Check health and run "
-                        f"`mundsen-agent rollback{suffix}` locally after approval."
-                    ),
+                return (
+                    "Rollback is not run from Telegram. Check health and run "
+                    f"`mundsen-agent rollback{suffix}` locally after approval."
                 )
             alias = command[1:]
             if alias.startswith("claude-") and alias[7:] in {"low", "medium", "high", "xhigh", "max"}:
@@ -257,7 +206,7 @@ class AgentRouter:
                 self.state.mode = RouterMode.CLAUDE
                 self.state.claude_effort = alias[7:]
                 self.state_store.save(self.state)
-                return self._text(f"Claude, nivå {alias[7:]}.", f"Claude, effort {alias[7:]}.")
+                return f"Claude, effort {alias[7:]}."
             if alias in self.claude_model_aliases:
                 model = self.claude_model_aliases[alias]
                 self._configure_adapter("claude", model=model)
@@ -265,10 +214,7 @@ class AgentRouter:
                 self.state.claude_model = model
                 self.state.claude_session_id = ""
                 self.state_store.save(self.state)
-                return self._text(
-                    f"Claude-modell: {alias}.",
-                    f"Claude model: {alias}.",
-                )
+                return f"Claude model: {alias}."
             if alias in self.codex_model_aliases:
                 model = self.codex_model_aliases[alias]
                 self._configure_adapter("codex", model=model)
@@ -276,10 +222,7 @@ class AgentRouter:
                 self.state.codex_model = model
                 self.state.codex_session_id = ""
                 self.state_store.save(self.state)
-                return self._text(
-                    f"Codex-modell: {alias}.",
-                    f"Codex model: {alias}.",
-                )
+                return f"Codex model: {alias}."
             reasoning = self._reasoning_command(parts)
             if reasoning:
                 self._configure_adapter("codex", reasoning=reasoning)
@@ -287,10 +230,7 @@ class AgentRouter:
                 self.state.codex_reasoning_effort = reasoning
                 self.state.codex_session_id = ""
                 self.state_store.save(self.state)
-                return self._text(
-                    f"Codex reasoning: {reasoning}.",
-                    f"Codex reasoning: {reasoning}.",
-                )
+                return f"Codex reasoning: {reasoning}."
         return None
 
     def route(
@@ -371,9 +311,9 @@ class AgentRouter:
                     if mode not in {RouterMode.AUTO} and name != mode.value and not one_shot_agent:
                         # The chosen engine is out of quota: stay on the one that answered.
                         self.state.mode = RouterMode(name)
-                        notice = self._text(
-                            f"({AGENT_NAMES[mode.value]} er tom for kvote, jeg fortsetter med {AGENT_NAMES[name]}.)",
-                            f"({AGENT_NAMES[mode.value]} is out of quota, continuing with {AGENT_NAMES[name]}.)",
+                        notice = (
+                            f"({AGENT_NAMES[mode.value]} is out of quota, "
+                            f"continuing with {AGENT_NAMES[name]}.)"
                         )
                         response = replace(response, text=f"{notice}\n\n{response.text}")
                     self.state_store.save(self.state)
@@ -400,7 +340,7 @@ class AgentRouter:
                 else "provider_error"
             )
             return AgentResponse(
-                text=_user_error(category, self.language),
+                text=_user_error(category),
                 agent=(last_response.agent if last_response else "router"),
                 success=False,
                 error_category=category,
@@ -519,6 +459,3 @@ class AgentRouter:
                 self.monotonic() + self.circuit_breaker_cooldown_seconds
             )
             self._failure_counts[name] = 0
-
-    def _text(self, norwegian: str, english: str) -> str:
-        return english if self.language.lower().startswith("en") else norwegian

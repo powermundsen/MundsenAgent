@@ -148,7 +148,6 @@ def build_bridge(
         reminders_file=paths.instance_dir / "reminders.md",
         state_file=paths.reminder_state_file,
         timezone=instance.timezone,
-        language=instance.language,
         follow_ups=_bounded_int(
             runtime.get("MUNDSEN_REMINDER_FOLLOWUPS"),
             name="MUNDSEN_REMINDER_FOLLOWUPS",
@@ -160,7 +159,6 @@ def build_bridge(
     automations = Automations(
         paths,
         timezone=instance.timezone,
-        language=instance.language,
         backup_at=runtime.get("MUNDSEN_BACKUP_AT", "03:30"),
         backup_dir=runtime.get("MUNDSEN_BACKUP_DIR"),
         backup_passphrase_file=runtime.get("MUNDSEN_BACKUP_PASSPHRASE_FILE"),
@@ -180,7 +178,6 @@ def build_bridge(
         paths,
         automations,
         health=lambda: run_health_checks(paths),
-        language=instance.language,
     )
     router = AgentRouter(
         extra_adapters=extra_adapters,
@@ -198,7 +195,6 @@ def build_bridge(
         state_store=RouterStateStore(job_state or paths.router_state_file),
         audit=audit,
         preferred_agent=preferred,
-        language=instance.language,
         context_provider=lambda message: _combined_context(
             paths,
             instance.timezone,
@@ -252,7 +248,6 @@ def build_bridge(
         current_version=__version__,
         token=runtime.get("MUNDSEN_GITHUB_TOKEN"),
         enabled=runtime.get("MUNDSEN_UPDATE_CHECK", "1") != "0",
-        language=instance.language,
     )
     client = TelegramClient(runtime.require("TELEGRAM_BOT_TOKEN"))
     attachment_processor = (
@@ -278,7 +273,6 @@ def build_bridge(
     visualization_renderer = (
         VisualizationRenderer(
             paths,
-            language=instance.language,
             mermaid_render_command=runtime.get("MUNDSEN_MERMAID_RENDER_COMMAND"),
         )
         if features.enabled("inline-visualizations")
@@ -290,7 +284,6 @@ def build_bridge(
         allowed_chat_id=chat_id,
         offset_store=OffsetStore(paths.telegram_offset_file),
         audit=audit,
-        language=instance.language,
         opening_message=onboarding.open_conversation,
         opening_delivered=onboarding.mark_opening_sent,
         job_store=PersistentJobStore(paths.queue_dir),

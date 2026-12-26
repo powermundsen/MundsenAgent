@@ -101,7 +101,6 @@ class TelegramBridge:
         offset_store: OffsetStore,
         audit: AuditLogger,
         queue_size: int = 20,
-        language: str = "nb",
         opening_message: Callable[[], AgentResponse | None] | None = None,
         opening_delivered: Callable[[], None] | None = None,
         job_store: PersistentJobStore | None = None,
@@ -124,7 +123,6 @@ class TelegramBridge:
         self.allowed_chat_id = allowed_chat_id
         self.offset_store = offset_store
         self.audit = audit
-        self.language = language
         self.opening_message = opening_message
         self.opening_delivered = opening_delivered
         self.job_store = job_store
@@ -235,10 +233,7 @@ class TelegramBridge:
                 )
                 self._send_plain(
                     chat_id,
-                    self._text(
-                        "Vedlegget kunne ikke behandles lokalt.",
-                        "The attachment could not be processed locally.",
-                    ),
+                    "The attachment could not be processed locally.",
                 )
                 return True
         else:
@@ -247,35 +242,24 @@ class TelegramBridge:
         if not text.strip():
             self._send_plain(
                 chat_id,
-                self._text(
-                    "Foreløpig støttes bare tekstmeldinger.",
-                    "Only text messages are supported for now.",
-                ),
+                "Only text messages are supported for now.",
             )
             return True
         command = text.strip().split(maxsplit=1)[0].lower()
         if command in {"/kill", "/stop"}:
             self._cancel_current_and_pending()
             if command == "/stop":
-                # AgentRouter serialiserer state med samme lås som en aktiv
-                # provider-route. Dermed skjer sesjonsresetten etter at den
-                # avbrutte prosessen har returnert og kan ikke skrives tilbake.
+                # AgentRouter serializes state with the same lock as an active
+                # provider route. The session reset therefore happens after the
+                # cancelled process has returned and cannot be written back.
                 self.router.route("/stop")
             self._send_plain(
                 chat_id,
-                self._text(
-                    (
-                        "Aktiv jobb stoppes, køen tømmes og begge "
-                        "agent-sesjonene lukkes."
-                        if command == "/stop"
-                        else "Aktiv jobb stoppes."
-                    ),
-                    (
-                        "Stopping the active job, clearing the queue, and "
-                        "closing both agent sessions."
-                        if command == "/stop"
-                        else "Stopping the active job."
-                    ),
+                (
+                    "Stopping the active job, clearing the queue, and "
+                    "closing all agent sessions."
+                    if command == "/stop"
+                    else "Stopping the active job."
                 ),
             )
             return True
@@ -292,10 +276,7 @@ class TelegramBridge:
             self._cleanup_job(update_id)
             self._send_plain(
                 chat_id,
-                self._text(
-                    "Køen er full. Prøv igjen om litt.",
-                    "The queue is full. Please try again shortly.",
-                ),
+                "The queue is full. Please try again shortly.",
             )
             return True
         self.audit.emit(
@@ -395,7 +376,7 @@ class TelegramBridge:
             try:
                 progress_id = self.client.send_message(
                     job.chat_id,
-                    self._text("Tenker…", "Thinking…"),
+                    "Thinking…",
                 )
             except TelegramError:
                 progress_id = 0
@@ -421,10 +402,7 @@ class TelegramBridge:
                     success=False,
                 )
                 return AgentResponse(
-                    text=self._text(
-                        "Det oppsto en lokal teknisk feil. Detaljene er logget.",
-                        "A local technical error occurred. Details were logged.",
-                    ),
+                    text="A local technical error occurred. Details were logged.",
                     agent="router",
                     success=False,
                     error_category="internal_error",
@@ -463,10 +441,7 @@ class TelegramBridge:
         started = time.monotonic()
         while not progress_stop.wait(self.progress_interval_seconds):
             elapsed = max(int(time.monotonic() - started), 1)
-            text = self._text(
-                f"Jobber fortsatt, {elapsed} sekunder…",
-                f"Still working, {elapsed} seconds…",
-            )
+            text = f"Still working, {elapsed} seconds…"
             try:
                 self.client.edit_message(chat_id, message_id, text)
             except TelegramError:
@@ -477,10 +452,7 @@ class TelegramBridge:
         job: MessageJob,
         response: AgentResponse,
     ) -> None:
-        safe_text = response.text.strip() or self._text(
-            "Agenten returnerte ikke noe svar.",
-            "The agent returned no response.",
-        )
+        safe_text = response.text.strip() or "The agent returned no response."
         artifacts = ()
         if self.visualization_renderer is not None:
             rendered = self.visualization_renderer.render(job.update_id, safe_text)
@@ -671,10 +643,7 @@ class TelegramBridge:
             self.visualization_renderer.cleanup_job(update_id)
 
     def _send_markdown(self, chat_id: int, text: str) -> None:
-        safe_text = text.strip() or self._text(
-            "Agenten returnerte ikke noe svar.",
-            "The agent returned no response.",
-        )
+        safe_text = text.strip() or "The agent returned no response."
         for chunk in chunk_markdown(safe_text):
             self.client.send_message(
                 chat_id,
@@ -694,6 +663,3 @@ class TelegramBridge:
                 error_category="telegram_error",
                 success=False,
             )
-
-    def _text(self, norwegian: str, english: str) -> str:
-        return english if self.language.lower().startswith("en") else norwegian

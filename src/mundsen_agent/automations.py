@@ -31,7 +31,7 @@ from mundsen_agent import (
 from mundsen_agent.backup import create_backup
 from mundsen_agent.paths import MundsenAgentPaths, ensure_private_directories
 
-SILENT_ANSWER = "INGEN"
+SILENT_ANSWER = "NOTHING"
 CATCH_UP = timedelta(hours=6)
 MAX_SCHEDULED = 20
 MAX_BACKGROUND = 3
@@ -119,7 +119,6 @@ class Automations:
         paths: MundsenAgentPaths,
         *,
         timezone: str,
-        language: str = "nb",
         backup_at: str = "03:30",
         backup_dir: str = "",
         backup_passphrase_file: str = "",
@@ -129,7 +128,6 @@ class Automations:
     ) -> None:
         self.paths = paths
         self.zone = ZoneInfo(timezone)
-        self.language = language
         self.backup_at = backup_at
         self.backup_dir = backup_dir
         self.backup_passphrase_file = backup_passphrase_file
@@ -348,7 +346,7 @@ class Automations:
         )
         rejected = [
             key for key, status in suggestions.list_suggestions(self.root)
-            if status == "rejected"
+            if status == suggestions.STATUS_REJECTED
         ]
         if rejected:
             prompt += "\nAlready rejected, do not suggest again: " + ", ".join(rejected)
@@ -363,23 +361,21 @@ class Automations:
 
     def pending_notifications(self) -> list[JobNotification]:
         self.run_due()
-        stalled = jobs.check_jobs(self.root, stall_minutes=30)
+        jobs.check_jobs(self.root, stall_minutes=30)
         notices: list[JobNotification] = []
         data = self._load()
         stopped = data["meta"].get("stopped", "").split()
+        told_stalls = data["meta"].get("told_stalls", "").split()
         problem = data["meta"].get("problem", "")
         if problem and problem != data["meta"].get("told"):
             what = problem.partition(":")[0]
             notices.append(
                 JobNotification(
                     f"job:problem:{problem.replace(':', '_')}",
-                    self._text(
-                        "Sikkerhetskopien feilet i natt. Prøv /sjekk."
-                        if what == "backup"
-                        else "En fast jobb fikk ikke startet. Prøv /sjekk.",
+                    (
                         "The nightly backup failed. Try /check."
                         if what == "backup"
-                        else "A scheduled job could not start. Try /check.",
+                        else "A scheduled job could not start. Try /check."
                     ),
                 )
             )
@@ -390,16 +386,12 @@ class Automations:
                 continue
             meta = self._meta(job)
             if state == jobs.STATE_RUNNING:
-                if "står stille" in job.get("reported", []) and any(
-                    line.startswith(job["id"] + " ") for line in stalled
-                ):
+                # Offered until delivered, so quiet hours cannot swallow it.
+                if "stalled" in job.get("reported", []) and job["id"] not in told_stalls:
                     notices.append(
                         JobNotification(
                             f"job:stall:{job['id']}",
-                            self._text(
-                                f"Jobben «{job['name']}» har stått stille en stund.",
-                                f"The job “{job['name']}” has been quiet for a while.",
-                            ),
+                            f"The job “{job['name']}” has been quiet for a while.",
                         )
                     )
                 continue
@@ -408,10 +400,7 @@ class Automations:
                 jobs.ack_job(self.root, job["id"])
                 continue
             if state != jobs.STATE_DONE:
-                answer = self._text(
-                    f"Jobben «{job['name']}» feilet. Prøv /sjekk.",
-                    f"The job “{job['name']}” failed. Try /check.",
-                )
+                answer = f"The job “{job['name']}” failed. Try /check."
             urgent = "urgent" if meta.get("kind") == "bg" else "run"
             notices.append(JobNotification(f"job:{urgent}:{job['id']}", answer))
         return notices
@@ -422,7 +411,12 @@ class Automations:
             data = self._load()
             data["meta"]["told"] = parts[2].replace("_", ":")
             self._save(data)
-        elif len(parts) == 3 and parts[1] != "stall":
+        elif len(parts) == 3 and parts[1] == "stall":
+            data = self._load()
+            told = [*data["meta"].get("told_stalls", "").split(), parts[2]]
+            data["meta"]["told_stalls"] = " ".join(told[-20:])
+            self._save(data)
+        elif len(parts) == 3:
             jobs.ack_job(self.root, parts[2])
 
     @staticmethod
@@ -458,7 +452,7 @@ class Automations:
                     suggestions.add_suggestion(self.root, idea[1], idea[2])
                 except (ValueError, RuntimeError):
                     continue
-                line = f"{idea[2]} (/forslag ja {idea[1]} / /forslag nei {idea[1]})"
+                line = f"{idea[2]} (/suggestions yes {idea[1]} / /suggestions no {idea[1]})"
             kept.append(line)
         return "\n".join(kept).strip()
 
@@ -467,17 +461,8 @@ class Automations:
         lines = [
             f"{job['name']}: {job.get('state')}" for job in jobs.list_jobs(self.root)
         ]
-        head = self._text("Jobber", "Jobs") + ": " + (", ".join(lines) or "-")
-        tail = self._text(
-            f"Faste jobber i schedule.md: {len(entries)}",
-            f"Recurring jobs in schedule.md: {len(entries)}",
-        )
+        head = "Jobs: " + (", ".join(lines) or "-")
+        tail = f"Recurring jobs in schedule.md: {len(entries)}"
         if rejected:
-            tail += self._text(
-                f" ({len(rejected)} linjer forstår jeg ikke)",
-                f" ({len(rejected)} lines not understood)",
-            )
+            tail += f" ({len(rejected)} lines not understood)"
         return f"{head}\n{tail}"
-
-    def _text(self, norwegian: str, english: str) -> str:
-        return english if self.language.lower().startswith("en") else norwegian

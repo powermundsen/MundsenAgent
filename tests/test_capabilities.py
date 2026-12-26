@@ -38,7 +38,7 @@ class TestCapabilityBoundary(unittest.TestCase):
             paths or self.paths,
             executable="/nonexistent/claude",
             runner=_recording_runner(recorded),
-        ).call("hei")
+        ).call("hi")
         self.assertEqual(len(recorded), 1)
         return recorded[0]
 
@@ -82,7 +82,7 @@ class TestCapabilityBoundary(unittest.TestCase):
             executable="/nonexistent/codex",
             runner=_recording_runner(recorded),
         )
-        adapter.call("hei")
+        adapter.call("hi")
 
         command = recorded[0]
         self.assertIn("--sandbox", command)

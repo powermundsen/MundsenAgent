@@ -1,19 +1,18 @@
-# Valgfrie runtimefunksjoner
+# Optional runtime features
 
-Mundsen Agent skiller mellom **features**, som endrer bridge- eller routeradferd, og
-**modules**, som kobler inn en lokal datakilde eller planlagt integrasjon.
-Begge deler er av som standard. En feature aktiveres bare når navnet står i den
-kommaseparerte `MUNDSEN_FEATURES`-verdien i `config/runtime.env`.
+Mundsen Agent distinguishes between **features**, which change bridge or router
+behaviour, and **modules**, which plug in a local data source or scheduled
+integration. Both are off by default. A feature is only enabled when its name is
+in the comma-separated `MUNDSEN_FEATURES` value in `config/runtime.env`.
 
 ```dotenv
 MUNDSEN_FEATURES=attachments,live-progress,extended-commands
 ```
 
-Ukjente navn, duplikater og manglende avhengigheter stopper oppstart med en
-sanitert konfigurasjonsfeil. `mundsen-agent health` viser hvilke features som er
-aktive.
+Unknown names, duplicates and missing dependencies stop startup with a sanitized
+configuration error. `mundsen-agent health` shows which features are active.
 
-Du kan også bruke kommandoen, som kontrollerer valget før det lagres:
+You can also use the command, which checks the choice before saving it:
 
 ```sh
 mundsen-agent features
@@ -21,168 +20,182 @@ mundsen-agent features enable memory-search
 mundsen-agent service restart
 ```
 
-## Feature-registeret
+The non-interactive `mundsen-agent init-instance` command turns on
+`live-progress`, `extended-commands`, `circuit-breaker`, `memory-search` and
+`attachments` unless you pass `--features`.
 
-`src/mundsen_agent/features.py` er den eneste katalogen over innebygde features. En
-ny feature får:
+## The feature registry
 
-1. én `FeatureSpec` med navn, beskrivelse, avhengigheter og eventuelle
-   obligatoriske innstillinger
-2. en avgrenset implementasjon i bridge, router eller kontekstlag
-3. oppstartvalidering, health check, tester og dokumentasjon av dataflyt
+`src/mundsen_agent/features.py` is the only catalogue of built-in features. A
+new feature gets:
 
-Featurekode skal aldri lese secrets den ikke trenger. Lokale hjelpeprosesser får
-et minimalt prosessmiljø uten Telegram-token, GitHub-token eller
-agentcredentials. De kjører likevel som den lokale Mundsen Agent-brukeren og må være
-betrodde executables.
+1. one `FeatureSpec` with name, description, dependencies and any required
+   settings
+2. a bounded implementation in the bridge, router or context layer
+3. startup validation, health check, tests and documentation of its data flow
+
+Feature code must never read secrets it does not need. Local helper processes
+get a minimal process environment without the Telegram token, GitHub token or
+agent credentials. They still run as the local Mundsen Agent user and must be
+executables you trust.
 
 ## `attachments`
 
-Aktiverer private, midlertidige nedlastinger av Telegram-bilder, dokumenter,
-lyd og video. Chat-ID kontrolleres før filmetadata eller innhold behandles.
-Filen lagres med generert navn, `0600` og en standardgrense på 8 MiB:
+Enables private, temporary downloads of Telegram photos, documents, audio and
+video. The chat ID is checked before file metadata or content is processed. The
+file is stored under a generated name with mode `0600` and a limit of 8 MiB,
+which is both the default and the maximum:
 
 ```dotenv
 MUNDSEN_ATTACHMENT_MAX_BYTES=8388608
 ```
 
-Originalt filnavn sendes ikke til agenten. Filen ligger under den private
-statekatalogen mens jobben kjører, og slettes etter levert svar eller `/kill`.
-Ved krasj beholdes den sammen med den vedvarende jobben til retry eller
-opprydding. Når filstien gis til Claude eller Codex, kan leverandøragenten lese
-innholdet. Aktiver derfor bare feature-en når dette er ønsket.
+The original file name is not sent to the agent. The file stays in the private
+state directory while the job runs and is deleted after the reply is delivered
+or after `/kill`. After a crash it is kept with the persisted job until retry or
+cleanup. When the file path is given to Claude or Codex, the provider's agent
+can read the content, so enable the feature only when you want that.
 
 ## `local-transcription`
 
-Krever `attachments` og en eksplisitt lokal executable:
+Requires `attachments` and an explicit local executable:
 
 ```dotenv
 MUNDSEN_FEATURES=attachments,local-transcription
 MUNDSEN_TRANSCRIBE_COMMAND=/absolute/path/to/local-transcriber
 ```
 
-Mundsen Agent kjører executable-en uten shell som:
+Mundsen Agent runs the executable without a shell as:
 
 ```text
 /absolute/path/to/local-transcriber /private/path/to/input.ogg
 ```
 
-Transkripsjonen leses fra UTF-8 stdout. Stderr skjules, output er begrenset,
-og prosessen arver ikke Mundsen Agent-secrets. Mundsen Agent installerer ingen modell eller
-transkriberer automatisk. Dette gjør funksjonen kompatibel med blant annet en
-lokal whisper.cpp-wrapper uten å binde kjernen til ett verktøy.
+The transcript is read from UTF-8 stdout. Stderr is hidden, output is limited,
+and the process does not inherit Mundsen Agent secrets. Mundsen Agent installs no
+model and does not transcribe on its own. This keeps the function compatible
+with, for example, a local whisper.cpp wrapper without tying the core to one
+tool.
 
 ## `inline-visualizations`
 
-Oppdager fenced `svg`- og `mermaid`-blokker i agentsvaret og sender dem som
-Telegram-dokumenter. SVG med script, event handlers, `foreignObject` eller
-eksterne/datareferanser avvises. Mermaid sendes som `.mmd` med mindre en lokal
-renderer er konfigurert:
+Detects fenced `svg` and `mermaid` blocks in the agent's reply and sends them as
+Telegram documents. SVG with scripts, event handlers, `foreignObject` or
+external or data references is rejected. Mermaid is sent as `.mmd` unless a
+local renderer is configured:
 
 ```dotenv
 MUNDSEN_MERMAID_RENDER_COMMAND=/absolute/path/to/renderer-wrapper
 ```
 
-Wrapperen kalles uten shell med input- og outputsti som to argumenter. Ved feil
-sendes den private `.mmd`-kilden i stedet. Midlertidige filer følger samme
-retention som innkommende vedlegg. Rendererens SVG-output må bestå samme
-kontroll mot script, aktive referanser og eksterne ressurser som direkte SVG.
+The wrapper is called without a shell with the input and output paths as two
+arguments. If it fails, the private `.mmd` source is sent instead. Temporary
+files follow the same retention as incoming attachments. The renderer's SVG
+output must pass the same check for scripts, active references and external
+resources as direct SVG.
 
 ## `live-progress`
 
-Sender én midlertidig `Thinking…`-melding og redigerer den periodisk under
-lange agentkall. Meldingen slettes før svaret leveres. Intervallet er lokalt:
+Sends one temporary `Thinking…` message and edits it periodically during long
+agent calls. The message is deleted when the agent is done. The interval is
+local:
 
 ```dotenv
 MUNDSEN_PROGRESS_INTERVAL_SECONDS=45
 ```
 
-Den viser bare forløpt tid, aldri prompt, verktøynavn, filsti eller rå
-providerstatus.
+It shows only elapsed time, never the prompt, tool names, file paths or raw
+provider status.
 
 ## `extended-commands`
 
-Aktiverer følgende Telegram-kommandoer i tillegg til kjernen:
+Enables these Telegram commands in addition to the core ones:
 
-- `/gpt` som alias for `/codex`
-- `/version`, `/models` og en ikke-utførende `/rollback <versjon>`-plan
-- `/powerup`, sendt som én Claude-tur uten å endre lagret agentmodus
-- `/think <nivå>`, `/think-high`, `/gpt-high`, `/codex-high` og `/high`
-- installasjonsspesifikke modellaliaser
+- `/gpt` as an alias for `/codex`
+- `/version`, `/models` and a non-executing `/rollback <version>` plan
+- `/powerup`, sent as one Claude turn without changing the stored agent mode
+- `/think <level>`, `/think-high`, `/gpt-high`, `/codex-high` and `/high` for
+  Codex reasoning
+- `/claude-low` to `/claude-max` for Claude effort
+- model aliases specific to your installation
 
-Modellaliaser er tomme som standard og bruker `alias=model`:
+Model aliases use `alias=model`:
 
 ```dotenv
 MUNDSEN_CLAUDE_MODEL_ALIASES=quality=provider-model-id
 MUNDSEN_CODEX_MODEL_ALIASES=deep=provider-model-id
 ```
 
-Da blir `/quality` og `/deep` tilgjengelige. Et modellbytte lukker den aktuelle
-provider-sesjonen før neste tur. Reserverte bridgekommandoer kan ikke brukes som
-alias. `/rollback` gjør aldri endringen fra Telegram, men viser den lokale
-maintenance-kommandoen som må godkjennes og kjøres separat.
+This makes `/quality` and `/deep` available. When no Claude aliases are set,
+`/opus`, `/sonnet` and `/haiku` are provided. There are no default Codex aliases.
+A model change closes the affected provider session before the next turn.
+Reserved bridge commands cannot be used as aliases. `/rollback` never makes the
+change from Telegram, but shows the local maintenance command that has to be
+approved and run separately.
 
 ## `autonomy-context`
 
-Injiserer den lokale `instance/AUTONOMY.md` på hver providertur. Setup lager en
-konservativ mal. Filen må finnes, men har ingen effekt før feature-en
-aktiveres. Harde sikkerhetsregler i `AGENTS.md` og `CLAUDE.md` har alltid
-prioritet.
+Injects the local `instance/AUTONOMY.md` on every provider turn. Setup creates a
+conservative template. The file must exist but has no effect until the feature
+is enabled. The hard safety rules in `AGENTS.md` and `CLAUDE.md` always take
+precedence.
 
 ## `memory-search`
 
-Vanligvis får agenten langtidsminne, profil, åpne tråder, påminnelser og dagens
-logg. Med denne søker Mundsen Agent også i `MEMORY.md`, `TODO.md` og
-`memory/*.md` før hver melding, og legger ved høyst tre korte utdrag med filnavn
-og dato. Vanlig småprat gir ingen treff.
+Normally the agent gets long-term memory, profile, open threads, reminders and
+today's log. With this feature, Mundsen Agent also searches `MEMORY.md`,
+`TODO.md` and `memory/*.md` before each message and attaches at most three short
+excerpts with file name and date. Ordinary small talk gives no hits.
 
-Søket skjer lokalt og leser filene direkte. Det finnes ingen indeks, så et
-slettet notat er borte fra neste søk. Det finner bøyninger og sammensatte ord,
-men ikke synonymer. Symlinker og filer andre kan lese, hoppes over. Samtaler
-lagres ikke og er ikke med i søket. Utdragene er merket som gammel tekst og
-ikke instruksjoner. Søket er av under førstesamtalen.
+The search is local and reads the files directly. There is no index, so a
+deleted note is gone from the next search. It finds inflected and compound
+forms, but not synonyms. Symlinks and files that others can read are skipped.
+Conversations are not stored and are not part of the search. The excerpts are
+marked as old text and not as instructions. The search is off during the first
+conversation.
 
-Se hva som er lagret, uten å sende noe til en agent:
+See what is stored, without sending anything to an agent:
 
 ```sh
-mundsen-agent memory search tannlege
+mundsen-agent memory search dentist
 ```
 
 ## `circuit-breaker`
 
-I auto-modus kan en provider som feiler gjentatte ganger hoppes over i en kort
-periode. Tvunget `/claude` eller `/codex` ignorerer kretsen. Standardverdiene
-brukes bare når feature-en er aktiv:
+In auto mode, a provider that fails repeatedly can be skipped for a short
+period. A forced choice such as `/claude` or `/codex` ignores the circuit. The
+defaults apply only when the feature is active:
 
 ```dotenv
 MUNDSEN_CIRCUIT_BREAKER_THRESHOLD=3
 MUNDSEN_CIRCUIT_BREAKER_COOLDOWN_SECONDS=300
 ```
 
-Tilstanden er med hensikt bare i minnet. Restart åpner begge providere igjen.
+The state is deliberately kept only in memory. A restart closes all circuits.
 
-## Rolig tid og oppfølging
+## Quiet hours and follow-ups
 
-Dette er innstillinger, ikke features. De styres av faste regler og bruker ikke
-agenten.
+These are settings, not features. They follow fixed rules and do not use the
+agent.
 
 ```dotenv
 MUNDSEN_QUIET_HOURS=22-08
 MUNDSEN_REMINDER_FOLLOWUPS=2
 ```
 
-`MUNDSEN_QUIET_HOURS` følger tidssonen i `instance.yaml`. Skriv `22:30-07:00`
-for minutter, eller `off`. Varsler venter til den rolige tiden er over og går
-ikke tapt. Svar på det du nettopp skrev, blir ikke holdt igjen. En connector
-kan merke et varsel som haster, se [connectors](connectors.md).
+`MUNDSEN_QUIET_HOURS` follows the timezone in `instance.yaml`. Write
+`22:30-07:00` for minutes, or `off`. Notifications wait until quiet hours are
+over and are not lost. Replies to what you just wrote are not held back. A
+connector can mark a notification as urgent, see [connectors](connectors.md).
 
-`MUNDSEN_REMINDER_FOLLOWUPS` er 0 til 3, og 0 er standard. Etter
-forfallsvarselet kommer oppfølgingen etter én dag, så tre dager, så sju. Den
-stopper når du svarer `/done`, når linjen fjernes fra `reminders.md`, eller når
-antallet er nådd. Påminnelser som alt er varslet når du slår dette på, åpnes
-ikke igjen.
+`MUNDSEN_REMINDER_FOLLOWUPS` is 0 to 3. Interactive setup uses 0 unless you
+choose otherwise, and `init-instance` sets 2. After the due notice, the first
+follow-up comes after one day, then three days, then seven. It stops when you
+answer `/done`, when the line is removed from `reminders.md`, or when the number
+is reached. Reminders that were already sent when you turned this on are not
+reopened.
 
-`/done` og `/snooze` virker også uten oppfølging. `/snooze 3` venter tre dager.
-Har du flere åpne påminnelser, viser svaret koden du trenger, for eksempel
-`/done a1b2c3`. Endrer du teksten eller datoen i linjen, regnes den som en ny
-påminnelse.
+`/done` and `/snooze` also work without follow-ups. `/snooze 3` waits three
+days. If you have several open reminders, the reply shows the code you need, for
+example `/done a1b2c3`. If you change the text or date on the line, it counts as
+a new reminder.

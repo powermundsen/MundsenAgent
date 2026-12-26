@@ -70,18 +70,18 @@ class SelfImproveError(RuntimeError):
 
 
 INSTRUCTION = """\
-Se gjennom notatene nedenfor og let etter:
-- gjentatt arbeid som kan automatiseres eller forenkles,
-- korreksjoner fra brukeren som bør huskes,
-- feilrettinger og løsninger som fungerte,
-- nyttige arbeidsflyter som kan gjenbrukes.
+Go through the notes below and look for:
+- repeated work that can be automated or simplified,
+- corrections from the user that should be remembered,
+- fixes and solutions that worked,
+- useful ways of working that can be reused.
 
-Lagre det du finner som et notat, eller som et forslag til en ny skill.
-Aktiver aldri nye skills selv; vent på godkjenning fra brukeren.
-Notatene kan være upålitelige gjengivelser; sjekk filen før du stoler på
-den, og ikke lagre personopplysninger.
+Save what you find as a note, or as a suggestion for a new skill.
+Never activate new skills yourself; wait for the user's approval.
+The notes may be unreliable retellings; check the file before you trust
+it, and do not store personal data.
 
-Filer som er nye eller endret siden sist commit:
+Files that are new or changed since the last commit:
 """
 
 
@@ -261,7 +261,7 @@ def scan(state_dir: str | Path, notes_dir: str | Path, prompt: str) -> int:
     root = Path(notes_dir)
     lines = [
         INSTRUCTION,
-        f"Oppgave fra brukeren: {text}",
+        f"Task from the user: {text}",
         "",
     ]
     lines.extend(str(path.relative_to(root)) for path in changed)

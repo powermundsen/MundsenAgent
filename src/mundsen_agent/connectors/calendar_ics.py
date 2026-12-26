@@ -84,7 +84,7 @@ def agenda(text: str, *, zone: ZoneInfo, today: date, days: int = 8) -> list[str
                     if "=" in part
                 )
                 excluded = event.get("EXDATE", ("", ""))[1]
-                title = event.get("SUMMARY", ("", "(uten tittel)"))[1]
+                title = event.get("SUMMARY", ("", "(untitled)"))[1]
                 title = title.replace("\\,", ",").replace("\\n", " ")[:120]
                 for offset in range(days):
                     day = today + timedelta(days=offset)
@@ -97,7 +97,7 @@ def agenda(text: str, *, zone: ZoneInfo, today: date, days: int = 8) -> list[str
             if name == "EXDATE" and name in event:
                 value = event[name][1] + "," + value
             event[name] = (params, value)
-    return [f"{day.isoformat()} {clock or 'hele dagen'} {title}" for day, clock, title in sorted(found)]
+    return [f"{day.isoformat()} {clock or 'all day'} {title}" for day, clock, title in sorted(found)]
 
 
 def read(config: dict[str, str]) -> str:

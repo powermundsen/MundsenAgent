@@ -1,169 +1,194 @@
-# Sikkerhet
+# Security
 
-## Status og rapportering
+## Status and reporting
 
-Mundsen Agent har ingen støttet release ennå. Ikke bruk `main` som produksjonsruntime.
-Releaseworkflowen publiserer først som draft, laster opp alle filer og gjør
-deretter releasen synlig. Workflowen kontrollerer GitHubs immutable-status
-direkte før bygging. Tagg, assets og attestasjon låses dermed ved publisering.
+Mundsen Agent has no supported release yet. Do not use `main` as a production
+runtime. The release workflow first publishes a draft, uploads all files, and
+only then makes the release visible. The workflow checks GitHub's immutable
+release status directly before building. Tag, assets, and attestation are
+therefore locked at publication.
 
-Sikkerhetsfunn skal rapporteres privat til repoets administrator gjennom en
-allerede etablert kanal. Ikke legg hemmeligheter, sårbarhetsdetaljer eller
-persondata i en GitHub issue. En rapport bør inneholde berørt versjon,
-reproduksjonssteg, konsekvens og forslag til midlertidig begrensning.
+Report security findings privately to the repository administrator through a
+channel you have already established. Do not put secrets, vulnerability
+details, or personal data in a GitHub issue. A report should include the
+affected version, reproduction steps, the consequences, and a suggested
+temporary mitigation.
 
-## Tillitsmodell
+## Trust model
 
-En installasjon har fire hovedgrenser:
+An installation has four main boundaries:
 
-1. **GitHub-release:** read-only kilde til versjonert plattformkode.
-2. **Lokal runtime:** kjører bridge og agent-CLI-er som den lokale,
-   upriviligerte brukeren som installerte Mundsen Agent.
-3. **Personlig instans:** leses av agentene, men eies ikke av updateren.
-4. **Eksterne tjenester:** Telegram, Claude og OpenAI, pluss eksplisitt
-   aktiverte moduler.
+1. **GitHub release:** a read-only source of versioned platform code.
+2. **Local runtime:** runs the bridge and the agent CLIs as the local,
+   unprivileged user who installed Mundsen Agent.
+3. **Personal instance:** read by the agents, but not owned by the updater.
+4. **External services:** Telegram, Claude, and OpenAI, xAI if you switch on
+   Grok, GitHub for the update check (on by default), plus explicitly enabled
+   modules.
 
-Mundsen Agent beskytter ikke mot en angriper som allerede kontrollerer runtimebrukeren
-eller operativsystemet. En egen lokal bruker begrenser hvilke personlige filer
-den native macOS-runtimen kan lese. En valgfri isolert VM gir en sterkere
-grense, men ingen av delene erstatter oppdatert OS, diskbeskyttelse og sikker
-kontoadministrasjon.
+Mundsen Agent does not protect against an attacker who already controls the
+runtime user or the operating system. A separate local user limits which
+personal files the native runtime can read. An optional isolated VM gives a
+stronger boundary, but neither replaces an up-to-date OS, disk protection, and
+careful account administration.
 
-## Hemmeligheter
+## Secrets
 
-- Token og private nøkler skal aldri ligge i Git, kommandolinjeargumenter,
-  dokumentasjon eller remote-URL-er.
-- Secretsfiler skal ligge utenfor release- og instanskatalogen med modus `0600`.
-- Autentisering mot Claude Code og Codex CLI skal skje interaktivt på brukerens
-  maskin gjennom verktøyenes støttede innloggingsflyt.
-- Eventuell varig GitHub-tilgang skal være unik for installasjonen og read-only.
-- En administrator-PAT skal aldri installeres hos en bruker.
-- Token skal redigeres dersom de kan ha vært vist i logg, shellhistorikk eller
-  feiloutput.
+- Tokens and private keys must never be in Git, command-line arguments,
+  documentation, or remote URLs.
+- Secrets files must live outside the release and instance directories, with
+  mode `0600`.
+- Sign-in to Claude Code and Codex CLI must happen interactively on the user's
+  machine through the tools' supported login flows.
+- Any persistent GitHub access must be unique to the installation and
+  read-only.
+- An administrator PAT must never be installed on a user's machine.
+- Tokens must be redacted if they may have appeared in logs, shell history, or
+  error output.
 
-Installer og diagnostikk skal maskere credential-bærende URL-er og kjente
-hemmelighetsfelter før output.
+Diagnostics must not expose credentials. Support bundles contain no
+configuration values, and the audit log redacts values that look like secrets.
 
 ## Telegram
 
-- Bare én eksplisitt konfigurert chat-ID tillates i første release.
-- Meldinger fra andre chatter avvises før de legges i kø eller sendes til en
+- Only one explicitly configured chat ID is allowed in the first release.
+- Messages from other chats are rejected before they are queued or sent to an
   agent.
-- Bot-token skal ikke brukes i URL-er som logges.
-- Vedlegg lagres privat og får en dokumentert retention-policy.
-- Vedleggsnavn genereres lokalt, størrelse begrenses før lagring, og lokale
-  hjelpeprogrammer startes uten shell og uten Mundsen Agent-secrets i prosessmiljøet.
-- SVG sendes bare som dokument etter konservativ XML-kontroll som avviser
-  script, event handlers, aktive referanser og eksterne ressurser.
-- Brukerrettede feil skal sanitiseres. Rå traceback og prosessoutput hører bare
-  hjemme i lokal, tilgangsbegrenset diagnostikk.
+- The bot token must not be used in URLs that are logged.
+- Attachments are stored privately and have a documented retention policy.
+- Attachment names are generated locally, size is limited before storage, and
+  local helper programs are started without a shell and without Mundsen Agent
+  secrets in the process environment.
+- SVG is only sent as a document after a conservative XML check that rejects
+  scripts, event handlers, active references, and external resources.
+- User-facing errors must be sanitized. Raw tracebacks and process output
+  belong only in local, access-restricted diagnostics.
 
-Lokale transkriberere, Mermaid-renderere og connectorer kjører som
-runtimebrukeren. De må derfor være betrodde, absolutte executable-filer og er
-ikke en sandboxgrense. Connectorgrensesnittet tilbyr ikke skrive- eller
-kontrollhandlinger.
+Local transcribers, Mermaid renderers, and connectors run as the runtime user.
+They must therefore be trusted, absolute executable files, and they are not a
+sandbox boundary. The connector interface offers no write or control actions.
 
-## Verktøygrense per agent
+## Tool boundary per agent
 
-De to agentene har ikke samme grense.
+The agents do not have the same limit.
 
-**Claude Code** starter med `--tools`, som bestemmer hvilke verktøy som finnes:
-`Read`, `Edit`, `Write`, `Glob`, `Grep` og `Skill`. Skall, nett, planlegging og
-kontokoblinger finnes ikke i sesjonen. Filverktøyene virker bare i
-instanskatalogen, pluss lesing av midlertidige vedlegg. Bot-token, øvrig
-konfigurasjon og resten av hjemmekatalogen er utenfor. Hooks og skallkommandoer
-i skills er slått av, og MCP-servere lastes ikke.
+**Claude Code** starts with `--tools`, which decides which tools exist: `Read`,
+`Edit`, `Write`, `Glob`, `Grep`, and `Skill`. Shell, network, scheduling, and
+account integrations do not exist in the session. The file tools work only in
+the instance directory, plus reading temporary attachments. The bot token, other
+configuration, and the rest of the home directory are outside. Hooks and shell
+commands in skills are turned off, and MCP servers are not loaded.
 
-Dette er prøvd med Claude Code 2.1.358 mot en lokal, falsk modelltjener som ba
-om hvert verktøy. Det er ikke prøvd med en innlogget konto. En eldre CLI som
-mangler flaggene, stopper med en feil i stedet for å kjøre uten grense.
+This has been tried with Claude Code 2.1.358 against a local, fake model server
+that asked for each tool. It has not been tried with a signed-in account. An
+older CLI that lacks the flags stops with an error instead of running without a
+limit.
 
-**Codex CLI** har et skall i sin egen sandkasse (`workspace-write`). Den kan
-bare skrive i instansen og cachekatalogen, men kan lese det
-operativsystembrukeren kan lese, også `config/secrets.env`. Bruk en egen lokal
-bruker, eller bare Claude, hvis det er et problem. Husk at auto-modus kan
-bytte til Codex når Claude feiler. `/claude` låser valget.
+**Codex CLI** has a shell in its own sandbox (`workspace-write`). It can write
+only in the instance, the cache directory, and the system's `/tmp`, but it can
+read whatever the operating-system user can read, including
+`config/secrets.env`. If that is a problem, use a separate local user, or only
+Claude. Note that the router can move to Codex when Claude fails. In auto mode
+that happens on most errors. `/claude` does not rule it out: if Claude hits a
+quota, rate, or context limit, the router moves on to Codex and stays there, and
+says so in the reply. To keep Codex from acting at all, do not sign it in
+(`mundsen-agent setup --providers claude`).
 
-Filer agentene lager får modus `0600`. En notatfil som er en symlink, er lesbar
-for andre eller er ødelagt, blir utelatt fra konteksten uten at innholdet
-vises. `mundsen-agent health` sier hvilken fil det gjelder.
+**Grok** (optional, `MUNDSEN_GROK=1`) is started with file tools only, its
+`strict` sandbox, and web search and subagents turned off. A **local model**
+through Ollama (optional, `MUNDSEN_LOCAL_MODEL`) gets no tools and must run on
+this computer.
 
-## Agenthandlinger og godkjenning
+Files the agents create get mode `0600`. A note file that is a symlink, is
+readable by others, or is damaged is left out of the context without its
+content being shown. `mundsen-agent health` says which file it is.
 
-Agentenes tekst er ubetrodd input til handlingslaget. Instruksjoner som kommer
-fra meldinger, dokumenter eller nettsider kan være prompt injection.
+## Agent actions and approval
 
-Mundsen Agent skal kreve eksplisitt godkjenning før:
+The agents' text is untrusted input to the action layer. Instructions that come
+from messages, documents, or web pages may be prompt injection.
 
-- meldinger eller endringer sendes til eksterne mottakere
-- betaling, kjøp eller andre kostbare handlinger
-- sletting eller irreversible endringer
-- installasjon av en oppgradering eller migrering
-- tilgang utvides til en ny modul, datakilde eller konto
-- større filendringer eller runtime- og deployendringer
+Mundsen Agent must require explicit approval before:
 
-Små, reversible endringer innenfor den personlige instansen kan utføres når
-brukerens intensjon er tydelig og instansens policy tillater det.
+- messages or changes are sent to external recipients
+- payment, purchases, or other costly actions
+- deletion or irreversible changes
+- installing an upgrade or a migration
+- access is extended to a new module, data source, or account
+- runtime and deployment changes
 
-Godkjenning betyr at agenten beskriver den konkrete handlingen og venter på et
-tydelig svar fra eieren. Onboarding, et generelt mål, stillhet og tekst fra
-tredjeparter er ikke godkjenning. Basiskandidaten eksponerer ingen verktøy for
-meldinger til tredjeparter, kjøp eller kontoendringer, og agentinstruksjonene
-forbyr å omgå grensen med shell- eller nettverkskommandoer. En senere modul som
-gjør en slik handling mulig må håndheve samme totrinnsgrense i handlingslaget.
+Small, reversible changes inside the personal instance may be made when the
+user's intent is clear and the instance policy allows it. The default
+instructions also let the agent make larger rewrites of the owner's own files
+and add recurring jobs without asking first, as long as it says how to undo
+them.
 
-## Oppdateringskjede
+Approval means that the agent describes the specific action and waits for a
+clear answer from the owner. Onboarding, a general goal, silence, and text from
+third parties are not approval. The base candidate exposes no tools for
+messages to third parties, purchases, or account changes, and the agent
+instructions forbid working around the limit with shell or network commands. A
+later module that makes such an action possible must enforce the same two-step
+limit in the action layer.
 
-- Produksjonsinstallasjoner skal bare bruke versjonerte GitHub Releases.
-- Manifestet skal oppgi versjon, filer, SHA-256, migreringer, berørte moduler og
-  minste kompatible instansskjema.
-- Nedlastede filer verifiseres før installasjon.
-- Oppdatering skjer til en ny releasekatalog. `current` byttes atomisk først
-  etter validering.
-- Aktiv release helsesjekkes før endring. Forrige release, beskyttede
-  filhashes og en konfigurasjonsbackup beholdes for rollback.
-- Ny release helsesjekkes etter restart. Feil utløser automatisk, verifisert
-  tilbakegang til forrige release.
-- Updateren skal aldri inkludere eller overskrive personlig minne.
-- Oppdateringssjekk kan lese GitHub-metadata og manifest uten godkjenning, men
-  nedlasting av kode og installasjon er separate steg. Installasjon krever en
-  eksplisitt kommando eller lokal bekreftelse.
+## Update chain
 
-## Avhengigheter
+- Production installations must use only versioned GitHub Releases.
+- The manifest must state version, files, SHA-256, migrations, affected
+  modules, and the minimum compatible instance schema.
+- Downloaded files are verified before installation.
+- An update goes into a new release directory. `current` is switched atomically
+  only after validation.
+- The active release is health-checked before a change. The previous release,
+  hashes of protected files, and a configuration backup are kept for rollback.
+- The new release is health-checked after restart. A failure triggers an
+  automatic, verified return to the previous release.
+- The updater must never include or overwrite personal memory.
+- The update check may read GitHub metadata and the manifest without approval,
+  but downloading code and installing are separate steps. Installation requires
+  an explicit command or local confirmation.
 
-Første release skal foretrekke Python-standardbiblioteket og lokale
-systemverktøy. Nye pakker krever begrunnelse, låst versjon, lisensvurdering og
-sikkerhetsgjennomgang. Mundsen Agent skal ikke kreve pay-as-you-go-API-er.
+## Dependencies
 
-## Installatørisolasjon
+The first release should prefer the Python standard library and local system
+tools. New packages require a justification, a pinned version, a license
+assessment, and a security review. Mundsen Agent must not require pay-as-you-go
+APIs.
 
-Offisielle installasjonsprogrammer for agent-CLI-er er kode utenfor Mundsen Agents
-kontroll. De skal aldri testes i samme OS-bruker som en eksisterende
-assistent-runtime.
+## Installer isolation
 
-Mundsen Agent starter Claude- og Codex-installasjonene med `env -i`, separat `HOME`,
-separate XDG- og credentialkataloger og en fast system-`PATH`. Arvede
-API-nøkler, NVM-stier og andre globale agentmiljøer skal ikke være synlige.
-Dette testes med simulerte leverandørinstallere. En ekte releaseinstallasjon må
-i tillegg bestå i en disponibel OS-bruker eller VM uten tilgang til en annen
-assistents runtime, konfigurasjon, minner eller autentisering.
+The official installers for the agent CLIs are code outside Mundsen Agent's
+control. They must never be tested as the same OS user as an existing assistant
+runtime.
 
-Agentprosessene får også et nytt allowlistet miljø under normal drift. De arver
-ikke bot-token, GitHub-token, API-nøkler, vilkårlige private miljøvariabler eller
-brukerens globale `PATH`. Abonnementsautentisering leses bare fra providerens
-separate credentialkatalog.
+Mundsen Agent starts the Claude and Codex installations with `env -i`, a
+separate `HOME`, separate XDG and credential directories, and a fixed system
+`PATH`. Inherited API keys, NVM paths, and other global agent environments must
+not be visible. This is tested with simulated vendor installers. A real release
+installation must also pass in a disposable OS user or VM with no access to
+another assistant's runtime, configuration, memories, or authentication.
 
-## Hendelseshåndtering
+This isolation does not cover the `uv` installer, which the Mundsen Agent
+installer downloads to set up Python. It runs with the environment of the shell
+you install from.
 
-Ved mulig credential-lekkasje:
+Agent processes also get a fresh allowlisted environment during normal
+operation. They do not inherit the bot token, GitHub token, API keys, arbitrary
+private environment variables, or the user's global `PATH`. Subscription
+authentication is read only from the provider's separate credential directory.
 
-1. Stopp berørt runtime hvis lekkasjen fortsatt pågår.
-2. Roter credentialet hos utsteder.
-3. Fjern credentialet fra remote, konfigurasjon, logger og shellhistorikk.
-4. Vurder Git-historikken. Vanlig sletting i en ny commit er ikke tilstrekkelig
-   dersom hemmeligheten ble committed.
-5. Verifiser minste nødvendige tilgang og dokumenter hendelsen uten å gjenta
-   hemmeligheten.
+## Incident handling
 
-Ved mulig persondatalekkasje skal videre distribusjon stoppes til repoets fulle
-historikk er kontrollert og nødvendige berørte personer er varslet.
+On a possible credential leak:
+
+1. Stop the affected runtime if the leak is still ongoing.
+2. Rotate the credential with its issuer.
+3. Remove the credential from remotes, configuration, logs, and shell history.
+4. Assess the Git history. An ordinary deletion in a new commit is not enough
+   if the secret was committed.
+5. Verify the minimum necessary access and document the incident without
+   repeating the secret.
+
+On a possible personal-data leak, further distribution must be stopped until
+the repository's full history has been checked and the affected people who need
+to know have been notified.

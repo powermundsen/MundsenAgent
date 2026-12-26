@@ -45,10 +45,10 @@ def ask(
             for name, label, secret in fields
         )
         body = (
-            "<p>Ferdig. Du kan lukke siden.</p>"
+            "<p>Done. You can close this page.</p>"
             if done
             else f"<p>{html.escape(intro)}</p><p><b>{html.escape(message)}</b></p>"
-            f'<form method="post">{inputs}<button>Lagre</button></form>'
+            f'<form method="post">{inputs}<button>Save</button></form>'
         )
         return (
             '<!doctype html><meta charset="utf-8"><title>Mundsen Agent</title>'
@@ -92,7 +92,7 @@ def ask(
     server = HTTPServer(("127.0.0.1", 0), Handler)
     server.timeout = 1
     url = f"http://127.0.0.1:{server.server_address[1]}/{token}"
-    print(f"Åpne denne siden på maskinen: {url}", flush=True)
+    print(f"Open this page on this computer: {url}", flush=True)
     opener(url)
     deadline = time.monotonic() + timeout_seconds
     try:

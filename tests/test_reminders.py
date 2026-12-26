@@ -41,14 +41,13 @@ class TestReminderEngine(unittest.TestCase):
             reminders_file=self.reminders,
             state_file=self.state,
             timezone="Europe/Oslo",
-            language="nb",
             follow_ups=follow_ups,
             now=lambda: self.now,
         )
 
     def test_warning_and_due_delivery_are_each_idempotent(self) -> None:
         self.reminders.write_text(
-            "2026-07-30 | 2 | Pakk kofferten\n",
+            "2026-07-30 | 2 | Pack the suitcase\n",
             encoding="utf-8",
         )
         os.chmod(self.reminders, 0o600)
@@ -56,27 +55,27 @@ class TestReminderEngine(unittest.TestCase):
 
         warning = engine.pending()
         self.assertEqual(len(warning), 1)
-        self.assertIn("om 2 dager", warning[0].text)
+        self.assertIn("in 2 days", warning[0].text)
         engine.mark_sent(warning[0].key)
         self.assertEqual(engine.pending(), [])
 
         self.now = datetime(2026, 7, 30, 9, tzinfo=ZoneInfo("Europe/Oslo"))
         due = engine.pending()
         self.assertEqual(len(due), 1)
-        self.assertIn("i dag", due[0].text)
+        self.assertIn("today", due[0].text)
         engine.mark_sent(due[0].key)
         self.assertEqual(engine.pending(), [])
         self.assertEqual(stat.S_IMODE(self.state.stat().st_mode), 0o600)
 
     def test_missed_due_date_is_reported_once_as_overdue(self) -> None:
         self.reminders.write_text(
-            "2026-07-27 | 0 | Ring tannlegen\n",
+            "2026-07-27 | 0 | Call the dentist\n",
             encoding="utf-8",
         )
         os.chmod(self.reminders, 0o600)
         pending = self.engine().pending()
         self.assertEqual(len(pending), 1)
-        self.assertIn("forfalt", pending[0].text)
+        self.assertIn("overdue", pending[0].text)
 
     def test_invalid_line_and_symlink_are_rejected(self) -> None:
         self.reminders.write_text("not a reminder\n", encoding="utf-8")
@@ -109,7 +108,7 @@ class TestReminderEngine(unittest.TestCase):
             self.engine().pending()
 
     def test_follow_up_is_off_by_default(self) -> None:
-        self.write("2026-07-28 | 0 | Ring tannlegen")
+        self.write("2026-07-28 | 0 | Call the dentist")
         engine = self.engine()
         self.assertNotIn("/done", engine.pending()[0].text)
         self.assertEqual(self.deliver(engine), ["due"])
@@ -117,7 +116,7 @@ class TestReminderEngine(unittest.TestCase):
         self.assertEqual(self.deliver(engine), [])
 
     def test_follow_up_has_growing_gaps_and_a_maximum(self) -> None:
-        self.write("2026-07-28 | 0 | Ring tannlegen")
+        self.write("2026-07-28 | 0 | Call the dentist")
         sent = {}
         for day in range(28, 32):
             self.day(day)
@@ -133,23 +132,23 @@ class TestReminderEngine(unittest.TestCase):
         )
 
     def test_turning_follow_up_on_does_not_reopen_old_reminders(self) -> None:
-        self.write("2026-07-28 | 0 | Ring tannlegen")
+        self.write("2026-07-28 | 0 | Call the dentist")
         self.deliver(self.engine())
         self.day(31)
 
         self.assertEqual(self.deliver(self.engine(3)), [])
 
     def test_done_stops_follow_up_and_names_the_reminder(self) -> None:
-        self.write("2026-07-28 | 0 | Ring tannlegen")
+        self.write("2026-07-28 | 0 | Call the dentist")
         engine = self.engine(3)
         self.deliver(engine)
 
-        self.assertIn("Ring tannlegen", engine.done(""))
+        self.assertIn("Call the dentist", engine.done(""))
         self.day(29)
         self.assertEqual(self.deliver(self.engine(3)), [])
 
     def test_removing_the_line_stops_follow_up(self) -> None:
-        self.write("2026-07-28 | 0 | Ring tannlegen")
+        self.write("2026-07-28 | 0 | Call the dentist")
         self.deliver(self.engine(3))
         self.write("# tom")
         self.day(29)
@@ -157,7 +156,7 @@ class TestReminderEngine(unittest.TestCase):
         self.assertEqual(self.deliver(self.engine(3)), [])
 
     def test_snooze_waits_and_then_reminds_once(self) -> None:
-        self.write("2026-07-28 | 0 | Ring tannlegen")
+        self.write("2026-07-28 | 0 | Call the dentist")
         engine = self.engine()
         self.deliver(engine)
 
@@ -169,7 +168,7 @@ class TestReminderEngine(unittest.TestCase):
         self.assertEqual(self.deliver(engine), [])
 
     def test_snoozing_a_warning_never_hides_the_due_date(self) -> None:
-        self.write("2026-07-30 | 2 | Pakk kofferten")
+        self.write("2026-07-30 | 2 | Pack the suitcase")
         engine = self.engine()
         self.assertEqual(self.deliver(engine), ["warning"])
         engine.snooze("20")
@@ -178,24 +177,24 @@ class TestReminderEngine(unittest.TestCase):
         self.assertEqual(self.deliver(engine), ["due"])
 
     def test_several_open_reminders_need_an_identifier(self) -> None:
-        self.write("2026-07-28 | 0 | Ring tannlegen", "2026-07-28 | 0 | Betal regning")
+        self.write("2026-07-28 | 0 | Call the dentist", "2026-07-28 | 0 | Pay the bill")
         engine = self.engine(1)
         texts = [item.text for item in engine.pending()]
         self.deliver(engine)
 
         question = engine.done("")
-        self.assertIn("Ring tannlegen", question)
-        self.assertIn("Betal regning", question)
+        self.assertIn("Call the dentist", question)
+        self.assertIn("Pay the bill", question)
 
         short_id = texts[1].split("/done ")[1].split("`")[0]
-        self.assertIn("Betal regning", engine.done(short_id))
+        self.assertIn("Pay the bill", engine.done(short_id))
         self.day(29)
         self.assertEqual(self.deliver(engine), ["followup"])
 
     def test_bad_command_input_changes_nothing(self) -> None:
-        self.write("2026-07-28 | 0 | Ring tannlegen")
+        self.write("2026-07-28 | 0 | Call the dentist")
         engine = self.engine()
-        self.assertIn("ingen åpen", engine.done(""))
+        self.assertIn("cannot find an open", engine.done(""))
         self.deliver(engine)
         before = self.state.read_text(encoding="utf-8")
         for call, argument in (
@@ -209,12 +208,12 @@ class TestReminderEngine(unittest.TestCase):
         self.assertEqual(self.state.read_text(encoding="utf-8"), before)
 
     def test_one_bad_line_does_not_stop_the_other_reminders(self) -> None:
-        self.write("i morgen | 0 | Uklar dato", "2026-07-28 | 0 | Ring tannlegen")
+        self.write("tomorrow | 0 | Unclear date", "2026-07-28 | 0 | Call the dentist")
 
         self.assertEqual(self.deliver(self.engine()), ["due"])
 
     def test_state_from_an_older_release_is_still_read(self) -> None:
-        self.write("2026-07-28 | 0 | Ring tannlegen")
+        self.write("2026-07-28 | 0 | Call the dentist")
         self.deliver(self.engine())
         identifier = parse_reminders(self.reminders)[0].identifier
         self.state.write_text(

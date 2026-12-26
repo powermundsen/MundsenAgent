@@ -72,7 +72,9 @@ def _default_language() -> str:
     if not language:
         language = os.environ.get("LANG", "")
     tag = language.split(".", 1)[0].replace("_", "-")
-    return tag.split("-", 1)[0].lower() if tag else "en"
+    short = tag.split("-", 1)[0].lower()
+    # The "C" locale is not a language.
+    return short if len(short) >= 2 and short.isalpha() else "en"
 
 
 def _default_timezone() -> str:
@@ -346,7 +348,10 @@ def interactive_setup(
         default_timezone = _default_timezone()
         name = input_fn("Assistant name [Mundsen Agent]: ").strip() or "Mundsen Agent"
         language = (
-            input_fn(f"Language tag [{default_language}]: ").strip()
+            input_fn(
+                "Which language should the assistant speak? "
+                f"(e.g. en, nb, de) [{default_language}]: "
+            ).strip()
             or default_language
         )
         timezone = (

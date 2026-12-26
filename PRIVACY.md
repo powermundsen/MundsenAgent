@@ -1,144 +1,181 @@
-# Personvern
+# Privacy
 
-## Grunnprinsipp
+## Basic principle
 
-Mundsen Agent distribuerer kode, ikke mennesker. En personlig instans tilhører
-brukeren og skal ikke lastes opp til Mundsen Agent, en sentral tjeneste eller en annen
-brukers installasjon.
+Mundsen Agent distributes code, not people. A personal instance belongs to the
+user and must not be uploaded to Mundsen Agent, a central service, or another
+user's installation.
 
-## Datakategorier
+## Data categories
 
-Mundsen Agent skiller mellom:
+Mundsen Agent distinguishes between:
 
-| Kategori | Eksempler | Lagring |
+| Category | Examples | Storage |
 |---|---|---|
-| Plattformkode | bridge, router, installer, standardskills | versjonert Mundsen Agent-release |
-| Personlig instans | persona, profil, minne, åpne tråder, påminnelser | lokal instanskatalog, aldri Mundsen Agent-Git |
-| Hemmeligheter | bot-token, chat-ID, deploy key, integrasjonstoken | lokal secretsfil eller verktøyets egen credential store |
-| Runtime-state | sesjons-ID-er, kø, vedlegg, midlertidige filer | lokal state-katalog |
-| Operasjonelle logger | tidspunkt, komponent, resultat, feilkategori | lokal loggkatalog |
+| Platform code | bridge, router, installer, standard skills | versioned Mundsen Agent release |
+| Personal instance | persona, profile, memory, open threads, reminders | local instance directory, never Mundsen Agent Git |
+| Secrets | bot token, chat ID, deploy key, integration tokens | local secrets file or the tool's own credential store |
+| Runtime state | session IDs, queue, recent exchanges, job results, attachments, temporary files | local state directory |
+| Operational logs | time, component, result, error category | local log directory |
 
-Ingen eksempelkonfigurasjon eller testfixture skal inneholde data fra en ekte
-person eller installasjon.
+No example configuration or test fixture may contain data from a real person or
+installation.
 
-## Dataflyt
+## Data flow
 
-Når Telegram-modulen er aktiv:
+When the Telegram module is active:
 
-1. Telegram leverer en melding til den lokale bridgen.
-2. Bridgen avviser alle chat-ID-er som ikke er eksplisitt tillatt.
-3. Routeren sender nødvendig samtalekontekst til Claude Code eller Codex CLI.
-4. Svaret sendes tilbake gjennom Telegram.
-5. Lokalt minne oppdateres bare når agenten og brukerens instruksjoner krever
-   det.
+1. Telegram delivers a message to the local bridge.
+2. The bridge rejects every chat ID that is not explicitly allowed.
+3. The router sends the message to Claude Code or Codex CLI, or to Grok or a
+   local model if you have switched one on. It adds context from the instance:
+   long-term memory, user profile, open threads, reminders, today's work log,
+   and the output of enabled modules.
+4. The reply is sent back through Telegram.
+5. Local memory is updated only when the agent and the user's instructions
+   require it.
 
-Ved automatisk fallback kan samme melding sendes til begge agentleverandørene
-dersom den første feiler. Claude, OpenAI og Telegram behandler data etter
-vilkårene for brukerens egne kontoer. Mundsen Agent driver ingen mellomliggende
-skytjeneste og mottar ingen kopi.
+With automatic fallback, the same message may be sent to more than one agent
+provider if the first one fails. This also happens when you have chosen an agent
+and it hits a usage limit. To keep continuity, the router stores the last six
+exchanges (shortened) locally and sends them along to an agent that takes over
+or has no session. `/new` and `/stop` delete them.
 
-Valgfrie moduler kan gi flere lokale eller eksterne dataflyter. Hver modul skal
-dokumentere datakilder, mottakere, lagring og sletting før den kan aktiveres.
+Scheduled and background jobs, including the optional nightly self-improvement,
+send the same kind of context to an agent provider without an incoming message.
 
-Når `local-health` aktiveres, forblir Apple Health XML og SQLite-databasen
-lokale. Mundsen Agent genererer et begrenset treningssammendrag. Dette sammendraget
-sendes til valgt agentleverandør når agenten svarer, på samme måte som øvrig
-eksplisitt instanskontekst. Rådatabase, eksportfil og import-ID sendes ikke.
+Claude, OpenAI, xAI, and Telegram process data under the terms of your own
+accounts. Mundsen Agent runs no intermediary cloud service and receives no copy.
 
-Når `attachments` aktiveres, lastes et allowlistet Telegram-vedlegg ned til
-privat runtime-state etter chatkontrollen. Originalt filnavn erstattes med et
-generert navn. Filen kan sendes til valgt agent som lokal filsti og slettes
-etter levert svar eller kansellering. Ved krasj beholdes den bare sammen med
-den vedvarende jobben frem til retry eller eksplisitt køtømming.
+Optional modules may add more local or external data flows. Each module must
+document its data sources, recipients, storage, and deletion before it can be
+enabled. The bundled connectors fetch your calendar from its ICS link, or the
+sender, date, and subject of unread mail over IMAP, and that text goes to the
+agent provider as context.
 
-`local-transcription` sender lyd til en betrodd lokal executable og injiserer
-bare transkripsjonen til agenten. `inline-visualizations` lagrer genererte SVG-
-eller Mermaid-filer i samme midlertidige stateområde og sletter dem etter
-levering. Ingen av funksjonene er aktive som standard.
+When `local-health` is enabled, the Apple Health XML and the SQLite database
+stay local. Mundsen Agent generates a limited training summary, including
+workouts and the latest values of selected health metrics. This summary is sent
+to the chosen agent provider when the agent replies, like other explicit
+instance context. Mundsen Agent does not send the raw database, export file, or
+import ID. An agent with a shell can still read local files, see
+[the tool boundary](SECURITY.md#tool-boundary-per-agent).
 
-Når `memory-search` aktiveres, sendes inntil tre korte utdrag fra eldre notater
-sammen med meldingen til den valgte agentleverandøren, også ved fallback til
-den andre. Selve søket er lokalt og lagrer ingen indeks. Meldinger og svar
-gjennomsøkes ikke.
+When `attachments` is enabled, an allowed Telegram attachment is downloaded to
+private runtime state after the chat check. The original filename is replaced
+with a generated name (only the extension is kept). The file may be passed to
+the chosen agent as a local file path and is deleted after the reply has been
+delivered or the job is cancelled. After a crash or a failed delivery, it is
+kept only together with the persisted job until a retry or an explicit queue
+clear.
 
-Agenten får også vite hvilke valgfrie funksjoner som er på, slik at den ikke
-lover noe som er av. Den får ikke verdiene i konfigurasjonen.
+`local-transcription` sends audio to a trusted local executable and injects
+only the transcription into the agent. `inline-visualizations` stores generated
+SVG or Mermaid files in the same temporary state area and deletes them after
+delivery. Neither of these two is on by default.
 
-Status for påminnelser (varslet, utsatt eller ferdig) ligger lokalt med en
-avledet kode og datoer, uten teksten i påminnelsen.
+When `memory-search` is enabled, up to three short excerpts from older notes
+are sent along with the message to the chosen agent provider, also on fallback
+to the other. The search itself is local and stores no index. Messages and
+replies are not searched. `mundsen-agent init-instance`, used by the build
+guide, enables `memory-search` and `attachments` unless you pass another
+`--features` list. `mundsen-agent setup` asks about both and leaves them off by
+default.
 
-## Lokal lagring
+The agent is also told which optional features are on, so that it does not
+promise something that is off. It does not get the configuration values.
 
-Den portable installasjonen samler alle Mundsen Agent-data under katalogen brukeren
-velger:
+The status of reminders (notified, snoozed, or done) is stored locally with a
+derived code and dates, without the reminder text.
 
-- personlig instans: `<Mundsen Agent>/instance`
-- konfigurasjon og hemmeligheter: `<Mundsen Agent>/config`
-- runtime-state og logger: `<Mundsen Agent>/state`
-- cache og nedlastede verktøy: `<Mundsen Agent>/cache` og `<Mundsen Agent>/tools`
-- separate CLI-er og credentiallagring: `<Mundsen Agent>/providers`
+## Local storage
 
-Operativsystemets tjenesteregistrering ligger i brukerens vanlige LaunchAgents-
-eller systemd-katalog og inneholder bare kommando- og runtime-stier, ikke
-hemmeligheter eller personlige notater.
+The portable installation keeps all Mundsen Agent data under the directory the
+user chooses:
 
-Instanskatalogen kan være et eget privat Git-repo dersom brukeren velger det.
-Installer og updater skal aldri gjøre dette automatisk.
+- personal instance: `<Mundsen Agent>/instance`
+- configuration and secrets: `<Mundsen Agent>/config`
+- runtime state and logs: `<Mundsen Agent>/state`
+- cache and downloaded tools: `<Mundsen Agent>/cache` and `<Mundsen Agent>/tools`
+- separate CLIs, their credential storage, and their own session history:
+  `<Mundsen Agent>/providers`
 
-Hemmelighetsfiler skal ha modus `0600`. Kataloger som inneholder hemmeligheter,
-runtime-state eller vedlegg skal ha modus `0700`.
+The operating system's service registration lives in the user's ordinary
+LaunchAgents or systemd directory and contains only command and runtime paths,
+not secrets or personal notes.
 
-## Logger og audit
+The instance is backed up every night to `<Mundsen Agent>/state/backups`, or to
+a folder you choose with `MUNDSEN_BACKUP_DIR`. The 14 newest copies are kept.
+Backups do not include tokens. They are **not encrypted** unless you set
+`MUNDSEN_BACKUP_PASSPHRASE_FILE`.
 
-Standard audit skal bare inneholde det som trengs for drift:
+The instance directory may be its own private Git repository if the user
+chooses. The installer and updater must never do this automatically.
 
-- tidsstempel
-- komponent og hendelsestype
-- valgt agent og modell
-- varighet, resultat og sanitert feilkategori
-- tilfeldige eller lokale korrelasjons-ID-er
+Secret files must have mode `0600`. Directories containing secrets, runtime
+state, or attachments must have mode `0700`.
 
-Meldingstekst, prompts, svar, vedleggsinnhold, token og personlige profilfelt
-skal ikke logges som standard. Debuglogging med samtaleinnhold må være
-eksplisitt, tidsbegrenset og forklart til brukeren før aktivering.
+## Logs and audit
 
-## Oppdateringer
+The standard audit log must contain only what is needed for operations:
 
-Den ukentlige oppdateringssjekken henter GitHub release-metadata og det lille,
-maskinlesbare releasemanifestet fra en kontrollert GitHub Release. Mundsen Agent
-sender ikke lokal versjon, modulvalg, maskinidentitet eller bruksdata tilbake.
+- timestamp
+- component and event type
+- chosen agent, model, and mode
+- duration, result, and sanitized error category
+- counts such as tokens, queue depth, and number of attachments, and HTTP status
 
-Oppdatering er enveis:
+Message text, prompts, replies, attachment content, tokens, and personal
+profile fields must not be logged by default. Debug logging with conversation
+content must be explicit, time-limited, and explained to the user before it is
+enabled.
 
-- ny plattformkode kan hentes ned
-- personlig konfigurasjon og data lastes ikke opp
-- oppgradering installeres ikke uten eksplisitt godkjenning
+This applies to logs. Runtime state does hold content: queued messages and
+replies until delivered, the recent exchanges described above, and the answers
+of scheduled and background jobs, which stay in
+`<Mundsen Agent>/state/automations/results` until you delete them.
 
-## Telemetri
+## Updates
 
-Mundsen Agent har ingen sentral telemetri, analyse, crash reporting eller
-brukersporing. En valgfri observability-modul må peke på en mottaker brukeren
-selv kontrollerer og være av som standard.
+The weekly update check fetches GitHub release metadata and the small,
+machine-readable release manifest from a controlled GitHub Release. Mundsen
+Agent does not send the local version, module choices, machine identity, or
+usage data back. Set `MUNDSEN_UPDATE_CHECK=0` to turn the check off.
 
-## Eksport og sletting
+Updating is one-way:
 
-Brukeren kan eksportere den personlige instanskatalogen som vanlige tekstfiler.
-Full lokal sletting krever at instans, secrets, state, cache, logger og eventuelle
-sikkerhetskopier fjernes. Telegram, Claude og OpenAI kan ha egne
-oppbevaringsregler som ligger utenfor Mundsen Agents kontroll.
+- new platform code can be downloaded
+- personal configuration and data are not uploaded
+- an upgrade is not installed without explicit approval
 
-## Bidrag og testdata
+## Telemetry
 
-Før commit og release skal repo og historikk skannes for:
+Mundsen Agent has no central telemetry, analytics, crash reporting, or user
+tracking. An optional observability module must point to a recipient the user
+controls and be off by default.
 
-- navn, adresser, e-post, telefonnummer og chat-ID-er
-- absolutte lokale stier og brukernavn
-- hostnavn, private domener, interne IP-er og enhetsnavn
-- tokens, passord, OAuth-data og credential-bærende URL-er
-- samtaler, minner, vedlegg og logger
+## Export and deletion
 
-Skann av filer ser ikke commit-metadata. Kjør derfor også
-`python3 installer/privacy-scan.py --commits origin/main..HEAD`, som kontrollerer
-forfatter, committer og melding for private e-postadresser.
+The user can export the personal instance directory as ordinary text files.
+Complete local deletion requires removing the instance, secrets, state, cache,
+logs, the `providers` directory, and any backups. Telegram, Claude, OpenAI, and
+xAI may have their own retention rules that are outside Mundsen Agent's
+control.
 
-Automatisk skann erstatter ikke manuell gjennomgang.
+## Contributions and test data
+
+Before commit and release, the repository and history must be scanned for:
+
+- names, addresses, email, phone numbers, and chat IDs
+- absolute local paths and usernames
+- hostnames, private domains, internal IPs, and device names
+- tokens, passwords, OAuth data, and credential-bearing URLs
+- conversations, memories, attachments, and logs
+
+`installer/privacy-scan.py` covers only part of this list: home-directory paths,
+GitHub and Telegram tokens, private IPv4 addresses, some runtime file names, and
+a few reserved identifiers. Scanning files does not see commit metadata, so also
+run `python3 installer/privacy-scan.py --commits origin/main..HEAD`, which
+checks author, committer, and message for private email addresses.
+
+Automated scanning does not replace manual review.

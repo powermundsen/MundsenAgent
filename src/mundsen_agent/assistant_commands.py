@@ -35,16 +35,16 @@ from mundsen_agent.skills import sync_skill_discovery
 CONNECTORS = {
     "calendar": (
         "calendar_ics",
-        "Koble til kalenderen",
-        "Lim inn den hemmelige ICS-lenken (iCal-adressen) til kalenderen din.",
-        (("url", "ICS-lenke", True),),
+        "Connect your calendar",
+        "Paste the secret ICS link (iCal address) of your calendar.",
+        (("url", "ICS link", True),),
     ),
     "email": (
         "mail_imap",
-        "Koble til e-post (kun lesing av emne og avsender)",
-        "Bruk et eget app-passord, aldri hovedpassordet. Gmail-tjener: imap.gmail.com.",
-        (("host", "IMAP-tjener", False), ("user", "E-postadresse", False),
-         ("password", "App-passord", True)),
+        "Connect e-mail (reads only subject and sender)",
+        "Use a separate app password, never your main password. Gmail server: imap.gmail.com.",
+        (("host", "IMAP server", False), ("user", "E-mail address", False),
+         ("password", "App password", True)),
     ),
 }
 MODULE_OF = {"calendar": ("calendar", "CALENDAR"), "email": ("email", "EMAIL")}
@@ -53,7 +53,7 @@ MODULE_OF = {"calendar": ("calendar", "CALENDAR"), "email": ("email", "EMAIL")}
 def add_parsers(subparsers: argparse._SubParsersAction) -> None:
     create = subparsers.add_parser("init-instance", help="create the personal files without prompts")
     create.add_argument("--name", default="Mundsen")
-    create.add_argument("--language", default="nb")
+    create.add_argument("--language", default="en")
     create.add_argument("--timezone", default="Europe/Oslo")
     create.add_argument("--tone", default="natural and concise")
     create.add_argument("--technical-level", default="general")
@@ -119,18 +119,18 @@ def telegram_connect(paths: MundsenAgentPaths) -> int:
         try:
             TelegramClient(values["token"]).get_me()
         except (ValueError, TelegramError):
-            return "Telegram godtok ikke tokenet. Kopier hele linjen fra BotFather."
+            return "Telegram did not accept the token. Copy the whole line from BotFather."
         found["token"] = values["token"]
         return ""
 
     local_form.ask(
-        "Koble til Telegram",
-        "Åpne @BotFather i Telegram, send /newbot, følg spørsmålene og lim inn tokenet her.",
-        (("token", "Bot-token", True),),
+        "Connect Telegram",
+        "Open @BotFather in Telegram, send /newbot, answer its questions and paste the token here.",
+        (("token", "Bot token", True),),
         validate=check,
     )
     code = secrets.token_hex(4)
-    print(f"Send nå denne meldingen til boten din i Telegram: /start {code}", flush=True)
+    print(f"Now send this message to your bot in Telegram: /start {code}", flush=True)
     client = TelegramClient(found["token"])
     deadline = time.monotonic() + 600
 
@@ -142,7 +142,7 @@ def telegram_connect(paths: MundsenAgentPaths) -> int:
 
     chat_id = detect_private_chat_id(client, pairing_code=code, attempts=400, wait_for_user=wait)
     configure_telegram(paths, token=found["token"], chat_id=chat_id)
-    print("Telegram er koblet til.")
+    print("Telegram is connected.")
     return 0
 
 
@@ -172,7 +172,7 @@ def connect(paths: MundsenAgentPaths, what: str) -> int:
         )
         if check.returncode != 0:
             os.unlink(temporary)
-            return "Tilkoblingen virket ikke. Sjekk verdiene og prøv igjen."
+            return "The connection did not work. Check the values and try again."
         os.replace(temporary, config)
         program.write_text(
             "#!/bin/sh\n"
@@ -192,7 +192,7 @@ def connect(paths: MundsenAgentPaths, what: str) -> int:
         modules.append(slot)
     set_runtime_value(paths, "MUNDSEN_MODULES", ",".join(modules))
     set_runtime_value(paths, f"MUNDSEN_{name}_COMMAND", str(program))
-    print("Tilkoblet. Start tjenesten på nytt for at det skal tas i bruk.")
+    print("Connected. Restart the service to start using it.")
     return 0
 
 
@@ -223,58 +223,43 @@ class ChatCommands:
         automations: Automations,
         *,
         health,
-        language: str = "nb",
     ) -> None:
         self.paths = paths
         self.automations = automations
         self.health = health
-        self.language = language
 
     def commands(self) -> dict:
         return {
             "/help": self.help,
-            "/bakgrunn": self.background,
             "/background": self.background,
-            "/jobber": self.jobs,
+            "/bakgrunn": self.background,
             "/jobs": self.jobs,
-            "/sjekk": self.check,
+            "/jobber": self.jobs,
             "/check": self.check,
+            "/sjekk": self.check,
             "/backup": self.backup,
             "/skill": self.skill,
+            "/suggestions": self.suggest,
             "/forslag": self.suggest,
         }
 
-    def _text(self, norwegian: str, english: str) -> str:
-        return english if self.language.lower().startswith("en") else norwegian
-
     def help(self, _: str) -> str:
-        return self._text(
-            "/new ny samtale, /kill stopp jobben, /stop nødstopp\n"
-            "/claude /codex /grok /lokal /auto velg motor, /models modeller, /status\n"
-            "/bakgrunn <oppgave> og /jobber for lange oppgaver\n"
-            "/done og /snooze for påminnelser\n"
-            "/sjekk systemsjekk, /backup sikkerhetskopi, /skill <navn>, /forslag",
+        return (
             "/new new conversation, /kill stop the job, /stop emergency stop\n"
-            "/claude /codex /grok /lokal /auto choose engine, /models, /status\n"
+            "/claude /codex /grok /local /auto choose engine, /models, /status\n"
             "/background <task> and /jobs for long tasks\n"
             "/done and /snooze for reminders\n"
-            "/check system check, /backup, /skill <name>, /forslag",
+            "/check system check, /backup, /skill <name>, /suggestions"
         )
 
     def background(self, argument: str) -> str:
         if not argument.strip():
-            return self._text("Skriv oppgaven etter /bakgrunn.", "Write the task after /background.")
+            return "Write the task after /background."
         try:
             self.automations.background(argument.strip())
         except (jobs.JobsError, OSError):
-            return self._text(
-                "Fikk ikke startet jobben. Kanskje tre kjører allerede.",
-                "Could not start the job. Three may already be running.",
-            )
-        return self._text(
-            "Startet i bakgrunnen. Du får svaret her når den er ferdig.",
-            "Started in the background. The answer arrives here.",
-        )
+            return "Could not start the job. Three may already be running."
+        return "Started in the background. The answer arrives here."
 
     def jobs(self, argument: str) -> str:
         return self.automations.describe()
@@ -283,53 +268,54 @@ class ChatCommands:
         results = self.health()
         bad = [f"{item.name}: {item.detail}" for item in results if not item.ok]
         if not bad:
-            return self._text("Systemsjekk: alt virker.", "System check: all good.")
-        return self._text("Systemsjekk fant:\n", "System check found:\n") + "\n".join(bad)
+            return "System check: all good."
+        return "System check found:\n" + "\n".join(bad)
 
     def backup(self, _: str) -> str:
         result = self.automations._backup()
         if result == "ok":
-            return self._text("Sikkerhetskopi laget.", "Backup created.")
-        return self._text("Sikkerhetskopien feilet.", "The backup failed.")
+            return "Backup created."
+        return "The backup failed."
 
     def skill(self, argument: str) -> str:
         drafts = self.paths.instance_dir / "skill-drafts"
         name = argument.strip()
         if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", name):
             waiting = sorted(p.name for p in drafts.iterdir() if p.is_dir()) if drafts.is_dir() else []
-            return self._text("Utkast som venter: ", "Drafts waiting: ") + (", ".join(waiting) or "-")
+            return "Drafts waiting: " + (", ".join(waiting) or "-")
         source = drafts / name
         target = self.paths.instance_dir / "skills" / name
         if not source.is_dir() or target.exists():
-            return self._text("Fant ikke et nytt utkast med det navnet.", "No new draft with that name.")
+            return "No new draft with that name."
         blocked, warned = scan_skill(source)
         if blocked:
-            return self._text("Ikke slått på: ", "Not switched on: ") + ", ".join(blocked)
+            return "Not switched on: " + ", ".join(blocked)
         target.parent.mkdir(mode=0o700, exist_ok=True)
         shutil.move(str(source), str(target))
         try:
             sync_skill_discovery(self.paths)
         except (RuntimeError, OSError):
             shutil.move(str(target), str(source))
-            return self._text("Navnet er opptatt. Ikke slått på.", "The name is taken.")
+            return "The name is taken. Not switched on."
         note = f" ({', '.join(warned)})" if warned else ""
-        return self._text(f"Skillen {name} er på.{note}", f"Skill {name} is on.{note}")
+        return f"Skill {name} is on.{note}"
 
     def suggest(self, argument: str) -> str:
         parts = argument.split()
         root = self.automations.root
         ensure_private_directories((root,))
-        if len(parts) == 2 and parts[0] in {"ja", "nei", "yes", "no"}:
+        if len(parts) == 2 and parts[0] in {"yes", "no", "ja", "nei"}:
+            accept = parts[0] in {"yes", "ja"}
             action = (
-                suggestions.accept_suggestion if parts[0] in {"ja", "yes"}
+                suggestions.accept_suggestion if accept
                 else suggestions.reject_suggestion
             )
             try:
-                action(root, parts[1])
+                status = action(root, parts[1])
             except (ValueError, RuntimeError, KeyError):
-                return self._text("Fant ikke forslaget.", "No such suggestion.")
-            return self._text("Notert.", "Noted.")
+                return "No such suggestion."
+            if accept and status == suggestions.STATUS_REJECTED:
+                return "It was rejected before and stays rejected."
+            return "Noted."
         rows = suggestions.list_suggestions(root)
-        return "\n".join(f"{key}: {status}" for key, status in rows) or self._text(
-            "Ingen forslag.", "No suggestions."
-        )
+        return "\n".join(f"{key}: {status}" for key, status in rows) or "No suggestions."

@@ -96,6 +96,7 @@ class TestInstaller(unittest.TestCase):
             "src",
             "pyproject.toml",
             "README.md",
+            "BUILD.md",
             "CHANGELOG.md",
             "CONTRIBUTING.md",
             "LICENSE",

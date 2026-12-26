@@ -1,85 +1,85 @@
-# Bidrag til Mundsen Agent
+# Contributing to Mundsen Agent
 
-Alle bidrag må bevare skillet mellom plattformkode, personlig instans og
-runtime.
+All contributions must preserve the separation between platform code, personal
+instance, and runtime.
 
-## Før du endrer kode
+## Before you change code
 
-1. Beskriv brukerbehovet og hvilken arkitekturgrense som berøres.
-2. Klassifiser funksjonen som kjerne, valgfri modul eller personlig
-   instansfunksjon.
-3. Dokumenter nye dataflyter og godkjenningspunkter.
-4. Bruk oppdiktede navn og data i eksempler og tester.
+1. Describe the user need and which architectural boundary is affected.
+2. Classify the feature as core, optional module, or personal instance feature.
+3. Document new data flows and approval points.
+4. Use made-up names and data in examples and tests.
 
-Ikke kopier hele mapper eller Git-historikk fra et personlig assistentrepo.
-Gjenbruk skal skje fil for fil etter gjennomgang.
+Do not copy whole folders or Git history from a personal assistant repository.
+Reuse happens file by file, after review.
 
-## Ferdigdefinisjon
+## Definition of done
 
-En endring er ikke ferdig før den har:
+A change is not done until it has:
 
-- tester som kjører med midlertidig hjem, config, state og cache
-- oppdatert relevant dokumentasjon
-- oppføring i `CHANGELOG.md`
-- oppdatert eksempelkonfigurasjon ved konfigurasjonsendringer
-- migreringsnotat ved skjema- eller kompatibilitetsendringer
-- vurdering av `PRIVACY.md` og `SECURITY.md`
-- bestått secretskann, persondataskann og manuell diffgjennomgang
+- tests that run with a temporary home, config, state, and cache
+- updated relevant documentation
+- an entry in `CHANGELOG.md`
+- an updated example configuration for configuration changes
+- a migration note for schema or compatibility changes
+- an assessment of `PRIVACY.md` and `SECURITY.md`
+- a passed secrets scan, personal-data scan, and manual diff review
 
-## Kodekrav
+## Code requirements
 
-- Python-kode skal støtte den dokumenterte referanseplattformen.
-- Bruk standardbiblioteket når det er rimelig.
-- Absolutte brukerstier, private domener, interne IP-er og ekte identiteter er
-  forbudt.
-- Alle runtime-stier skal komme fra en sentral path-konfigurasjon.
-- Alle eksterne integrasjoner skal være av som standard.
-- Feil til brukeren skal være korte og saniterte. Teknisk detalj kan logges
-  lokalt uten samtaleinnhold.
-- Tester skal ikke lese eller skrive faktisk hjemmekatalog.
+- Python code must support the documented reference platform.
+- Use the standard library when reasonable.
+- Absolute user paths, private domains, internal IPs, and real identities are
+  forbidden.
+- All runtime paths must come from a central path configuration.
+- All external integrations must be off by default. The weekly update check
+  against GitHub is the existing exception.
+- Errors shown to the user must be short and sanitized. Technical detail may be
+  logged locally, without conversation content.
+- Tests must not read or write the real home directory.
 
-## Commit og historikk
+## Commits and history
 
-- Bruk små, beskrivende commits.
-- Ikke legg credential i en remote-URL.
-- Ikke commit `.env`, secrets, personlig instans, runtime-state, logger,
-  vedlegg, sikkerhetskopier eller editor-cache.
-- Ikke bruk historikkimport eller subtree fra et personlig repo.
-- Hvis sensitive data blir committed, stopp og behandle det som en hendelse.
+- Use small, descriptive commits.
+- Do not put credentials in a remote URL.
+- Do not commit `.env`, secrets, a personal instance, runtime state, logs,
+  attachments, backups, or editor caches.
+- Do not use history import or a subtree from a personal repository.
+- If sensitive data gets committed, stop and treat it as an incident.
 
 ## Release
 
-En release krever:
+A release requires:
 
-- alle tester i isolert miljø
-- CI på støttede macOS-/Linux- og Python-matriser
-- samsvar mellom changelog og manifest
-- verifiserte checksums
-- test av fersk installasjon, godkjent oppgradering, avvist oppgradering og
+- all tests in an isolated environment
+- CI on the supported macOS/Linux and Python matrices
+- agreement between changelog and manifest
+- verified checksums
+- tests of a fresh installation, an approved upgrade, a rejected upgrade, and a
   rollback
-- kontroll av at personlige filer er byte-identiske etter oppgradering
-- secrets- og persondataskann av hele Git-historikken
-- GitHub release immutability aktivert og verifisert av releaseworkflowen
-- manuell sikkerhets- og personverngjennomgang
+- a check that personal files are byte-identical after an upgrade
+- a secrets and personal-data scan of the whole Git history
+- GitHub release immutability enabled and verified by the release workflow
+- a manual security and privacy review
 
-Første pilot skal være frivillig og isolert fra andre personlige
-assistentinstallasjoner.
+The first pilot must be voluntary and isolated from other personal assistant
+installations.
 
-Kjør arbeidskopiskannen på hver endring:
+Run the working-tree scan on every change:
 
 ```sh
 python3 installer/privacy-scan.py
 ```
 
-Kontroller også commitene dine før du pusher. Bruk en adresse på formen
-`<id>+<bruker>@users.noreply.github.com`. Forfatteradressen i en offentlig
-commit kan ikke trekkes tilbake.
+Also check your commits before you push. Use an address of the form
+`<id>+<user>@users.noreply.github.com`. The author address in a public commit
+cannot be taken back.
 
 ```sh
 python3 installer/privacy-scan.py --commits origin/main..HEAD
 ```
 
-Før tagg må også hele historikken passere:
+Before tagging, the whole history must also pass:
 
 ```sh
 python3 installer/privacy-scan.py --history

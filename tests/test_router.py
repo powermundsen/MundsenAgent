@@ -96,12 +96,12 @@ class TestAgentRouter(unittest.TestCase):
             ],
             [
                 AgentResponse(
-                    "Svar", "codex", True, session_id="thread-1"
+                    "Answer", "codex", True, session_id="thread-1"
                 )
             ],
         )
 
-        response = router.route("Hei")
+        response = router.route("Hello")
 
         self.assertTrue(response.success)
         self.assertEqual(response.agent, "codex")
@@ -120,7 +120,7 @@ class TestAgentRouter(unittest.TestCase):
         )
         self.assertIn("claude", router.route("/claude").text)
 
-        response = router.route("Hei")
+        response = router.route("Hello")
 
         self.assertFalse(response.success)
         self.assertEqual(response.error_category, "auth")
@@ -148,7 +148,7 @@ class TestAgentRouter(unittest.TestCase):
         response = router.route("/stop")
 
         self.assertTrue(response.success)
-        self.assertIn("lukket", response.text)
+        self.assertIn("closed", response.text)
         state = self.store.load()
         self.assertEqual(state.claude_session_id, "")
         self.assertEqual(state.codex_session_id, "")
@@ -168,7 +168,7 @@ class TestAgentRouter(unittest.TestCase):
         router.state.codex_session_id = "thread-1"
         self.store.save(router.state)
         cancel = Event()
-        worker = Thread(target=router.route, args=("lang jobb",), kwargs={"cancel_event": cancel})
+        worker = Thread(target=router.route, args=("long job",), kwargs={"cancel_event": cancel})
         worker.start()
         self.assertTrue(claude.started.wait(timeout=0.5))
 
@@ -200,7 +200,7 @@ class TestAgentRouter(unittest.TestCase):
             [],
         )
 
-        response = router.route("Hei", cancel_event=event)
+        response = router.route("Hello", cancel_event=event)
 
         self.assertEqual(response.error_category, "cancelled")
         self.assertEqual(len(codex.calls), 0)
@@ -210,12 +210,12 @@ class TestAgentRouter(unittest.TestCase):
         router.route("/claude")
         reloaded, _, codex = self.router(
             [],
-            [AgentResponse("Svar", "codex", True)],
+            [AgentResponse("Answer", "codex", True)],
             preferred="codex",
         )
 
         reloaded.route("/auto")
-        response = reloaded.route("Hei")
+        response = reloaded.route("Hello")
 
         self.assertTrue(response.success)
         self.assertEqual(response.agent, "codex")
@@ -228,7 +228,7 @@ class TestAgentRouter(unittest.TestCase):
         )
         codex = FakeAdapter(
             "codex",
-            [AgentResponse("Svar", "codex", True)],
+            [AgentResponse("Answer", "codex", True)],
         )
         router = AgentRouter(
             claude=claude,
@@ -238,11 +238,11 @@ class TestAgentRouter(unittest.TestCase):
             context_provider=lambda message: "profile context",
         )
 
-        router.route("Hei")
+        router.route("Hello")
 
         for adapter in (claude, codex):
             self.assertIn("profile context", adapter.calls[0][0])
-            self.assertIn("<owner_message>\nHei", adapter.calls[0][0])
+            self.assertIn("<owner_message>\nHello", adapter.calls[0][0])
 
     def test_extended_commands_are_explicit_and_persist_model_choices(self) -> None:
         claude = FakeAdapter("claude", [])
@@ -261,7 +261,7 @@ class TestAgentRouter(unittest.TestCase):
         self.assertIn("opus", router.route("/opus").text.lower())
         self.assertEqual(claude.model, "example-opus")
         self.assertEqual(self.store.load().claude_model, "example-opus")
-        self.assertIn("ikke", router.route("/rollback 0.3.0").text.lower())
+        self.assertIn("not", router.route("/rollback 0.3.0").text.lower())
 
     def test_reasoning_command_and_gpt_alias_select_codex(self) -> None:
         router, _, codex = self.router([], [])

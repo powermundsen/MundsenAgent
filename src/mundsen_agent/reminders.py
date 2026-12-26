@@ -140,7 +140,6 @@ class ReminderEngine:
         reminders_file: str | Path,
         state_file: str | Path,
         timezone: str,
-        language: str = "nb",
         follow_ups: int = 0,
         now: Callable[[], datetime] | None = None,
     ) -> None:
@@ -152,7 +151,6 @@ class ReminderEngine:
         self.reminders_file = Path(reminders_file)
         self.state_file = Path(state_file)
         self.timezone = ZoneInfo(timezone)
-        self.language = language
         self.now = now or (lambda: datetime.now(self.timezone))
 
     def pending(self) -> list[ReminderNotification]:
@@ -215,7 +213,7 @@ class ReminderEngine:
         sent, follow_ups = self._load_state()
         follow_ups[reminder.identifier] = _FollowUp(done=True)
         self._save_state(sent, follow_ups)
-        return self._text(f"Ferdig: {reminder.text}", f"Done: {reminder.text}")
+        return f"Done: {reminder.text}"
 
     def snooze(self, argument: str) -> str:
         """Handle ``/snooze [id] [days]``."""
@@ -227,10 +225,7 @@ class ReminderEngine:
         if words and words[-1].isdecimal() and len(words[-1]) < _SHORT_ID_LENGTH:
             days = int(words.pop())
         if days < 1 or days > MAX_SNOOZE_DAYS:
-            return self._text(
-                f"Velg mellom 1 og {MAX_SNOOZE_DAYS} dager.",
-                f"Choose between 1 and {MAX_SNOOZE_DAYS} days.",
-            )
+            return f"Choose between 1 and {MAX_SNOOZE_DAYS} days."
         reminder, message = self._select(" ".join(words))
         if reminder is None:
             return message
@@ -238,10 +233,7 @@ class ReminderEngine:
         sent, follow_ups = self._load_state()
         follow_ups[reminder.identifier] = _FollowUp(snoozed_until=until)
         self._save_state(sent, follow_ups)
-        return self._text(
-            f"Utsatt til {until.isoformat()}: {reminder.text}",
-            f"Snoozed until {until.isoformat()}: {reminder.text}",
-        )
+        return f"Snoozed until {until.isoformat()}: {reminder.text}"
 
     def _select(self, short_id: str) -> tuple[Reminder | None, str]:
         """Find the reminder a command means, or explain what is missing."""
@@ -267,17 +259,12 @@ class ReminderEngine:
         if len(matches) == 1:
             return matches[0], ""
         if not delivered:
-            return None, self._text(
-                "Jeg finner ingen åpen påminnelse.",
-                "I cannot find an open reminder.",
-            )
+            return None, "I cannot find an open reminder."
         listed = "\n".join(
             f"`{reminder.identifier[:_SHORT_ID_LENGTH]}` {reminder.text}"
             for reminder in delivered[:10]
         )
-        return None, (
-            self._text("Hvilken mener du?\n", "Which one do you mean?\n") + listed
-        )
+        return None, "Which one do you mean?\n" + listed
 
     def _today(self) -> date:
         return self.now().astimezone(self.timezone).date()
@@ -313,36 +300,21 @@ class ReminderEngine:
 
     def _render(self, reminder: Reminder, today: date) -> str:
         days = (reminder.due - today).days
-        english = self.language.lower().startswith("en")
         if days > 0:
-            suffix = (
-                f"due in {days} day{'s' if days != 1 else ''}"
-                if english
-                else f"forfaller om {days} dag{'er' if days != 1 else ''}"
-            )
+            suffix = f"due in {days} day{'s' if days != 1 else ''}"
         elif days == 0:
-            suffix = "due today" if english else "forfaller i dag"
+            suffix = "due today"
         else:
             overdue = abs(days)
-            suffix = (
-                f"overdue by {overdue} day{'s' if overdue != 1 else ''}"
-                if english
-                else f"forfalt for {overdue} dag{'er' if overdue != 1 else ''} siden"
-            )
-        prefix = "Reminder" if english else "Påminnelse"
-        message = f"{prefix}: {reminder.text} ({suffix})"
+            suffix = f"overdue by {overdue} day{'s' if overdue != 1 else ''}"
+        message = f"Reminder: {reminder.text} ({suffix})"
         if not self.follow_ups:
             return message
         short_id = reminder.identifier[:_SHORT_ID_LENGTH]
-        return message + self._text(
-            f"\nSvar `/done {short_id}` når det er gjort, eller "
-            f"`/snooze {short_id} 2` for å vente to dager.",
+        return message + (
             f"\nReply `/done {short_id}` when it is done, or "
-            f"`/snooze {short_id} 2` to wait two days.",
+            f"`/snooze {short_id} 2` to wait two days."
         )
-
-    def _text(self, norwegian: str, english: str) -> str:
-        return english if self.language.lower().startswith("en") else norwegian
 
     def _load_state(self) -> tuple[dict[str, list[str]], dict[str, _FollowUp]]:
         if not self.state_file.exists():

@@ -64,8 +64,8 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(add_suggestion(self.state_dir, "k", "text"), STATUS_NEW)
         self.assertEqual(status_of(self.state_dir, "k"), STATUS_NEW)
 
-    def test_unknown_key_status_is_ukjent(self) -> None:
-        self.assertEqual(status_of(self.state_dir, "nope"), "ukjent")
+    def test_unknown_key_status_is_unknown(self) -> None:
+        self.assertEqual(status_of(self.state_dir, "nope"), "unknown")
 
     def test_accept_sets_status(self) -> None:
         add_suggestion(self.state_dir, "k", "text")

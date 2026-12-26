@@ -9,12 +9,12 @@ state directory.
 
 Statuses:
 
-``ny``
+``new``
     A new suggestion that has not been decided yet.
-``godtatt``
+``accepted``
     Accepted. Adding on top of an accepted suggestion changes nothing and
     exits 0; the record keeps its accepted status.
-``avvist``
+``rejected``
     Rejected. A rejected suggestion is final: ``add`` on the same key
     changes nothing and exits :data:`EXIT_REJECTED`, and it can never be
     accepted again.
@@ -22,7 +22,7 @@ Statuses:
 Exit codes returned by :func:`main`:
 
 ``0``
-    Success, or ``status`` of a ``ny``/``godtatt``/unknown suggestion.
+    Success, or ``status`` of a ``new``/``accepted``/unknown suggestion.
     ``add`` on an accepted key also exits 0 without changing anything.
 ``1``
     ``accept`` or ``reject`` for an unknown key.
@@ -54,9 +54,9 @@ MAX_TEXT_BYTES = 4096
 STATE_FILENAME = "suggestions.json"
 LOCK_FILENAME = "suggestions.lock"
 
-STATUS_NEW = "ny"
-STATUS_ACCEPTED = "godtatt"
-STATUS_REJECTED = "avvist"
+STATUS_NEW = "new"
+STATUS_ACCEPTED = "accepted"
+STATUS_REJECTED = "rejected"
 
 VALID_STATUSES = frozenset({STATUS_NEW, STATUS_ACCEPTED, STATUS_REJECTED})
 
@@ -246,12 +246,12 @@ def reject_suggestion(state_dir: str | Path, key: str) -> str:
 
 
 def status_of(state_dir: str | Path, key: str) -> str:
-    """Return the status for *key*, or ``"ukjent"`` when unknown."""
+    """Return the status for *key*, or ``"unknown"`` when unknown."""
 
     validate_key(key)
     data = _read_state(state_dir)
     record = data.get(key)
-    return record["status"] if record else "ukjent"
+    return record["status"] if record else "unknown"
 
 
 def list_suggestions(state_dir: str | Path) -> list[tuple[str, str]]:

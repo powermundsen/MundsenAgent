@@ -6,10 +6,10 @@ start time, and state in ``D/jobs.json``. A small wrapper process survives
 the parent and writes the command's exit code (or ``-signal`` when it was
 killed) to the register when the command finishes.
 
-``check`` prints one line per *new* event: ``ferdig`` (finished with exit
-code 0), ``feilet`` (finished with a non-zero exit code), ``død`` (the
-process disappeared without an exit code being recorded), and ``står
-stille`` (the log file has not changed for longer than the stall limit).
+``check`` prints one line per *new* event: ``done`` (finished with exit
+code 0), ``failed`` (finished with a non-zero exit code), ``dead`` (the
+process disappeared without an exit code being recorded), and ``stalled``
+(the log file has not changed for longer than the stall limit).
 Each event is reported only once; the register remembers which events have
 already been reported.
 
@@ -323,11 +323,11 @@ def check_jobs(
 ) -> list[str]:
     """Return one line per new event and remember that it was reported.
 
-    Events: a job that finished with exit code 0 (``ferdig``), a job that
-    finished with a non-zero exit code (``feilet``), a job whose process
-    disappeared without an exit code (``død``), and a running job whose
+    Events: a job that finished with exit code 0 (``done``), a job that
+    finished with a non-zero exit code (``failed``), a job whose process
+    disappeared without an exit code (``dead``), and a running job whose
     log file has not changed for longer than *stall_minutes*
-    (``står stille``). Each event is reported only once.
+    (``stalled``). Each event is reported only once.
     """
 
     if stall_minutes < 0:
@@ -345,12 +345,12 @@ def check_jobs(
                 if not _process_alive(int(job["pid"])):
                     # The wrapper died before recording an exit code.
                     job["state"] = STATE_DEAD
-                    if "død" not in reported:
+                    if "dead" not in reported:
                         lines.append(
-                            f"{job_id} {job.get('name', '')} død uten "
-                            "exit-kode"
+                            f"{job_id} {job.get('name', '')} dead without "
+                            "an exit code"
                         )
-                        reported.add("død")
+                        reported.add("dead")
                         changed = True
                 else:
                     size, mtime = _log_snapshot(job)
@@ -374,34 +374,34 @@ def check_jobs(
                     stalled_for = current - last_activity
                     if (
                         stalled_for > stall_minutes * 60
-                        and "står stille" not in reported
+                        and "stalled" not in reported
                     ):
                         lines.append(
-                            f"{job_id} {job.get('name', '')} står stille: "
-                            f"loggen er uendret i {int(stalled_for // 60)} "
-                            "minutter"
+                            f"{job_id} {job.get('name', '')} stalled: "
+                            f"log unchanged for {int(stalled_for // 60)} "
+                            "minutes"
                         )
-                        reported.add("står stille")
+                        reported.add("stalled")
                         changed = True
-            elif state == STATE_DONE and "ferdig" not in reported:
+            elif state == STATE_DONE and "done" not in reported:
                 lines.append(
-                    f"{job_id} {job.get('name', '')} ferdig "
+                    f"{job_id} {job.get('name', '')} done "
                     f"(exit {job.get('exit_code')})"
                 )
-                reported.add("ferdig")
+                reported.add("done")
                 changed = True
-            elif state == STATE_FAILED and "feilet" not in reported:
+            elif state == STATE_FAILED and "failed" not in reported:
                 lines.append(
-                    f"{job_id} {job.get('name', '')} feilet "
+                    f"{job_id} {job.get('name', '')} failed "
                     f"(exit {job.get('exit_code')})"
                 )
-                reported.add("feilet")
+                reported.add("failed")
                 changed = True
-            elif state == STATE_DEAD and "død" not in reported:
+            elif state == STATE_DEAD and "dead" not in reported:
                 lines.append(
-                    f"{job_id} {job.get('name', '')} død uten exit-kode"
+                    f"{job_id} {job.get('name', '')} dead without an exit code"
                 )
-                reported.add("død")
+                reported.add("dead")
                 changed = True
             job["reported"] = sorted(reported)
         if changed:

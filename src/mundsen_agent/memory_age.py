@@ -3,9 +3,9 @@
 Scans every ``*.md`` file in a caller-provided notes directory and lists
 lines that contain any of the open-item keywords (``gjenstår``, ``venter på``,
 ``midlertidig``, case-insensitive) where the date in the line is older than
-the cutoff (``today - days``) or the line has no valid date (marked UDATERT).
+the cutoff (``today - days``) or the line has no valid date (marked UNDATED).
 
-Output format: ``fil:linje: tekst`` per finding.
+Output format: ``file:line: text`` per finding.
 
 Exit codes:
     0   No findings.
@@ -237,11 +237,11 @@ def scan_notes(
 
 
 def format_findings(findings: list[Finding]) -> str:
-    """Format findings as ``fil:linje: tekst`` lines."""
+    """Format findings as ``file:line: text`` lines."""
 
     lines = []
     for finding in findings:
-        suffix = " UDATERT" if finding.reason == "undated" else ""
+        suffix = " UNDATED" if finding.reason == "undated" else ""
         lines.append(f"{finding.path}:{finding.line_number}: {finding.text}{suffix}")
     return "\n".join(lines)
 

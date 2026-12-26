@@ -190,14 +190,14 @@ class CheckTests(unittest.TestCase):
         self._finish([sys.executable, "-c", "pass"])
         lines = check_jobs(self.state_dir)
         self.assertEqual(len(lines), 1)
-        self.assertIn("ferdig", lines[0])
+        self.assertIn("done", lines[0])
         self.assertEqual(check_jobs(self.state_dir), [])
 
     def test_failed_event_reported_once(self) -> None:
         self._finish([sys.executable, "-c", "raise SystemExit(4)"])
         lines = check_jobs(self.state_dir)
         self.assertEqual(len(lines), 1)
-        self.assertIn("feilet", lines[0])
+        self.assertIn("failed", lines[0])
         self.assertIn("exit 4", lines[0])
         self.assertEqual(check_jobs(self.state_dir), [])
 
@@ -230,7 +230,7 @@ class CheckTests(unittest.TestCase):
         )
         lines = check_jobs(self.state_dir, stall_minutes=45)
         self.assertEqual(len(lines), 1)
-        self.assertIn("står stille", lines[0])
+        self.assertIn("stalled", lines[0])
         self.assertEqual(check_jobs(self.state_dir, stall_minutes=45), [])
 
     def test_active_job_is_not_stalled(self) -> None:
@@ -251,8 +251,8 @@ class CheckTests(unittest.TestCase):
         lines = check_jobs(self.state_dir)
         self.assertEqual(len(lines), 2)
         joined = "\n".join(lines)
-        self.assertIn("ferdig", joined)
-        self.assertIn("feilet", joined)
+        self.assertIn("done", joined)
+        self.assertIn("failed", joined)
 
 
 class StatusTests(unittest.TestCase):
@@ -410,7 +410,7 @@ class AckStopTests(unittest.TestCase):
         )
         lines = check_jobs(self.state_dir)
         self.assertEqual(len(lines), 1)
-        self.assertIn("feilet", lines[0])
+        self.assertIn("failed", lines[0])
         self.assertIn("-15", lines[0])
         self.assertEqual(check_jobs(self.state_dir), [])
 

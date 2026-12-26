@@ -41,7 +41,7 @@ class TempDirTestCase(unittest.TestCase):
         self.notes_dir = base / "notes"
         self.notes_dir.mkdir()
 
-    def write_note(self, name: str, text: str = "hei") -> Path:
+    def write_note(self, name: str, text: str = "hi") -> Path:
         path = self.notes_dir / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
@@ -170,17 +170,17 @@ class ChangedNotesTests(TempDirTestCase):
         # The core requirement: commit marks the shown versions handled;
         # anything changed after the prompt is picked up next time.
         path = self.write_note("a.md", "one")
-        scan(self.state_dir, self.notes_dir, "se thru")
+        scan(self.state_dir, self.notes_dir, "look through")
         commit(self.state_dir)
-        path.write_text("to", encoding="utf-8")
-        self.write_note("b.md", "ny")
+        path.write_text("two", encoding="utf-8")
+        self.write_note("b.md", "new")
         code = scan(self.state_dir, self.notes_dir, "igjen")
         self.assertEqual(code, EXIT_OK)
         self.assertEqual(
             commit(self.state_dir), EXIT_OK
         )
         self.assertEqual(
-            scan(self.state_dir, self.notes_dir, "rolig"), EXIT_UNCHANGED
+            scan(self.state_dir, self.notes_dir, "calm"), EXIT_UNCHANGED
         )
 
     def test_no_changes_leaves_state_untouched(self) -> None:
@@ -243,28 +243,28 @@ class ScanTests(TempDirTestCase):
     def test_scan_prints_instruction_and_paths(self) -> None:
         self.write_note("a.md", "one")
         (self.notes_dir / "sub").mkdir()
-        (self.notes_dir / "sub" / "b.md").write_text("to", encoding="utf-8")
+        (self.notes_dir / "sub" / "b.md").write_text("two", encoding="utf-8")
         result = subprocess.run(
             [sys.executable, "-c", (
                 "import sys; from mundsen_agent.self_improve import scan; "
                 "sys.exit(scan(sys.argv[1], sys.argv[2], sys.argv[3]))"
-            ), str(self.state_dir), str(self.notes_dir), "ta tak i det"],
+            ), str(self.state_dir), str(self.notes_dir), "deal with it"],
             capture_output=True,
             env=dict(os.environ, PYTHONPATH=str(SRC)),
             check=False,
         )
         self.assertEqual(result.returncode, EXIT_OK)
         text = result.stdout.decode("utf-8")
-        self.assertIn("gjentatt arbeid", text)
-        self.assertIn("korreksjoner", text)
-        self.assertIn("feilrettinger", text)
-        self.assertIn("arbeidsflyter", text)
-        self.assertIn("notat", text)
+        self.assertIn("repeated work", text)
+        self.assertIn("corrections", text)
+        self.assertIn("fixes", text)
+        self.assertIn("ways of working", text)
+        self.assertIn("note", text)
         self.assertIn("skill", text)
-        self.assertIn("aldri", text.lower())
+        self.assertIn("never", text.lower())
         self.assertIn("a.md", text)
         self.assertIn(str(Path("sub/b.md")), text)
-        self.assertIn("ta tak i det", text)
+        self.assertIn("deal with it", text)
 
     def test_scan_without_changes_prints_nothing_and_exits_three(
         self,
@@ -273,13 +273,13 @@ class ScanTests(TempDirTestCase):
         changed_notes(self.state_dir, self.notes_dir)
         commit(self.state_dir)
         with mock.patch("sys.stdout") as fake_stdout:
-            code = scan(self.state_dir, self.notes_dir, "rolig")
+            code = scan(self.state_dir, self.notes_dir, "calm")
         self.assertEqual(code, EXIT_UNCHANGED)
         fake_stdout.write.assert_not_called()
 
     def test_scan_on_empty_notes_dir_exits_three(self) -> None:
         with mock.patch("sys.stdout") as fake_stdout:
-            code = scan(self.state_dir, self.notes_dir, "tomt")
+            code = scan(self.state_dir, self.notes_dir, "empty")
         self.assertEqual(code, EXIT_UNCHANGED)
         fake_stdout.write.assert_not_called()
 
@@ -289,7 +289,7 @@ class ScanTests(TempDirTestCase):
 
     def test_scan_records_pending_in_state(self) -> None:
         self.write_note("a.md", "one")
-        scan(self.state_dir, self.notes_dir, "se thru")
+        scan(self.state_dir, self.notes_dir, "look through")
         data = json.loads((self.state_dir / "self_improve.json").read_text())
         self.assertEqual(
             data["pending"], {"a.md": hashlib.sha256(b"one").hexdigest()}
@@ -300,7 +300,7 @@ class ScanTests(TempDirTestCase):
 class StateFileTests(TempDirTestCase):
     def test_corrupt_state_raises(self) -> None:
         self.state_dir.mkdir(parents=True)
-        (self.state_dir / "self_improve.json").write_text("{ingen json")
+        (self.state_dir / "self_improve.json").write_text("{not json")
         with self.assertRaises(SelfImproveError):
             changed_notes(self.state_dir, self.notes_dir)
 
@@ -364,10 +364,10 @@ class CliTests(TempDirTestCase):
     def test_scan_commit_flow_through_main(self) -> None:
         self.write_note("a.md", "one")
         with mock.patch("sys.stdout"):
-            self.assertEqual(self.run_cli("se thru"), EXIT_OK)
+            self.assertEqual(self.run_cli("look through"), EXIT_OK)
         self.assertEqual(self.run_cli("commit"), EXIT_OK)
         with mock.patch("sys.stdout") as fake_stdout:
-            self.assertEqual(self.run_cli("rolig"), EXIT_UNCHANGED)
+            self.assertEqual(self.run_cli("calm"), EXIT_UNCHANGED)
         fake_stdout.write.assert_not_called()
         self.assertEqual(self.run_cli("commit"), EXIT_COMMIT_MISSING)
 
@@ -382,7 +382,7 @@ class CliTests(TempDirTestCase):
         with mock.patch("sys.stderr"):
             self.assertEqual(
                 main(["--state-dir", str(self.state_dir),
-                      "--notes-dir", str(missing), "uendelig"]),
+                      "--notes-dir", str(missing), "endless"]),
                 EXIT_INVALID,
             )
 
@@ -398,7 +398,7 @@ class CliTests(TempDirTestCase):
                 str(self.state_dir),
                 "--notes-dir",
                 str(self.notes_dir),
-                "se thru",
+                "look through",
             ],
             capture_output=True,
             env=env,
@@ -407,7 +407,7 @@ class CliTests(TempDirTestCase):
         self.assertEqual(first.returncode, EXIT_OK)
         out = first.stdout.decode("utf-8")
         self.assertIn("a.md", out)
-        self.assertIn("gjentatt arbeid", out)
+        self.assertIn("repeated work", out)
         self.assertIn("skill", out)
 
         committed = subprocess.run(
@@ -437,7 +437,7 @@ class CliTests(TempDirTestCase):
                 str(self.state_dir),
                 "--notes-dir",
                 str(self.notes_dir),
-                "rolig",
+                "calm",
             ],
             capture_output=True,
             env=env,
@@ -464,7 +464,7 @@ class CliTests(TempDirTestCase):
         self.assertEqual(missing.returncode, EXIT_COMMIT_MISSING)
 
         # A note changed after the commit is picked up next time.
-        (self.notes_dir / "a.md").write_text("to", encoding="utf-8")
+        (self.notes_dir / "a.md").write_text("two", encoding="utf-8")
         third = subprocess.run(
             [
                 sys.executable,
