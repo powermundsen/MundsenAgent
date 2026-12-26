@@ -92,6 +92,44 @@ Kommandoen for å slå på noe er for eksempel:
 
 Innstillinger med store bokstaver endres i `config/runtime.env`.
 
+## Oppsett for daglig bruk i Telegram
+
+Når grunnoppsettet svarer i Telegram, åpner du `config/runtime.env` i din
+egen installasjon. Oppdater disse verdiene. Har du allerede slått på andre
+funksjoner, behold dem i den samme kommaseparerte listen.
+
+```dotenv
+MUNDSEN_FEATURES=live-progress,extended-commands,circuit-breaker
+MUNDSEN_QUIET_HOURS=23-07
+MUNDSEN_REMINDER_FOLLOWUPS=2
+```
+
+Dette gir fremdriftsmelding ved lange svar, modellvalg med `/models`, pause
+for en agent som feiler gjentatte ganger i automodus, og oppfølging av åpne
+påminnelser. Bruk `/done` når en påminnelse er ferdig. Rolig tid følger
+tidssonen du valgte under oppsettet.
+
+Legg til `memory-search` hvis du vil hente inn eldre notater i samtalen.
+Relevante utdrag følger da med til agenten som svarer. Legg til `attachments`
+hvis du også vil sende bilder og dokumenter til agenten.
+
+Kjør disse kommandoene som brukeren som installerte Mundsen Agent:
+
+```sh
+"$HOME/MundsenAgent/bin/mundsen-agent" service restart
+"$HOME/MundsenAgent/bin/mundsen-agent" health
+```
+
+Prøv `/models` i Telegram og opprett en påminnelse med en oppdiktet oppgave.
+Tilbakeføring gjøres ved å gjenopprette de forrige verdiene og starte
+tjenesten på nytt.
+
+Bruk din egen Telegram-bot og dine egne abonnementer. Bygg opp profil og
+minne i din egen samtale. Ved deling av oppsettet holder det å dele denne
+oppskriften. Hold `config/secrets.env`, `instance/`, logger og vedlegg i
+din private installasjon. For egne kalendere, smarthus og varsler bruker du
+[tilkoblingspunktet for lokale programmer](connectors.md) med egne tilganger.
+
 ## Hva som er privat
 
 Notatene blir liggende på maskinen din. Meldingene dine går gjennom Telegram,
