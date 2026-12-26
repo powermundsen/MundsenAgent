@@ -334,7 +334,6 @@ class UpdateNotificationEngine:
         current_version: str,
         token: str = "",
         enabled: bool = True,
-        language: str = "nb",
         now: Callable[[], datetime] | None = None,
         fetch_release: Callable[..., GitHubRelease] = fetch_latest_release,
         fetch_manifest: ManifestFetcher = fetch_release_manifest,
@@ -346,7 +345,6 @@ class UpdateNotificationEngine:
         self.current_version = current_version
         self.token = token
         self.enabled = enabled
-        self.language = language
         self.now = now or (lambda: datetime.now(timezone.utc))
         self.fetch_release = fetch_release
         self.fetch_manifest = fetch_manifest
@@ -382,19 +380,13 @@ class UpdateNotificationEngine:
             return []
         if state.get("notified_version") == release.version:
             return []
-        english = self.language.lower().startswith("en")
         modules = ", ".join(manifest.modules_changed) or "core"
         migrations = len(manifest.migrations)
         text = (
             f"Mundsen Agent {release.version} is available. Modules: {modules}. "
             f"Personal-data impact: {manifest.personal_data_impact}. "
-            f"Migrations: {migrations}. Run `mundsen update check` to review it. "
+            f"Migrations: {migrations}. Run `mundsen-agent update check` to review it. "
             "Installation still requires explicit approval."
-            if english
-            else f"Mundsen Agent {release.version} er tilgjengelig. Moduler: {modules}. "
-            f"Persondataeffekt: {manifest.personal_data_impact}. "
-            f"Migreringer: {migrations}. Kjør `mundsen update check` for detaljer. "
-            "Installasjon krever fortsatt eksplisitt godkjenning."
         )
         return [UpdateNotification(f"update:{release.version}", text)]
 

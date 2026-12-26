@@ -199,14 +199,14 @@ class TestOnboardingRouter(unittest.TestCase):
         )
 
     def test_opening_message_wraps_first_turn(self) -> None:
-        inner = FakeInner([_response("Hei, jeg heter Kit.")])
+        inner = FakeInner([_response("Hi, I am Kit.")])
         OnboardingStore(self.state_path).save(
             OnboardingState(opening_authorized=True)
         )
         router = self._router(inner)
         response = router.open_conversation()
         self.assertIsNotNone(response)
-        self.assertEqual(response.text, "Hei, jeg heter Kit.")
+        self.assertEqual(response.text, "Hi, I am Kit.")
         self.assertIn("opening message", inner.prompts[0].lower())
         self.assertEqual(router.state.turns, 0)
         self.assertFalse(router.state.opening_sent)
@@ -228,10 +228,10 @@ class TestOnboardingRouter(unittest.TestCase):
     def test_owner_initiated_first_message_prevents_later_unsolicited_opening(
         self,
     ) -> None:
-        inner = FakeInner([_response("Hei, hyggelig å møte deg.")])
+        inner = FakeInner([_response("Hi, nice to meet you.")])
         router = self._router(inner)
 
-        response = router.route("Hei")
+        response = router.route("Hi")
 
         self.assertTrue(response.success)
         self.assertTrue(router.state.opening_sent)
@@ -242,25 +242,25 @@ class TestOnboardingRouter(unittest.TestCase):
     def test_marker_completes_and_passthrough(self) -> None:
         inner = FakeInner(
             [
-                _response(f"Fint å bli kjent. Ha det!\n{COMPLETION_MARKER}"),
+                _response(f"Good to get to know you. Bye!\n{COMPLETION_MARKER}"),
                 _response("normal answer"),
             ]
         )
         router = self._router(inner)
-        first = router.route("Jeg heter Kim")
-        self.assertEqual(first.text, "Fint å bli kjent. Ha det!")
+        first = router.route("My name is Kim")
+        self.assertEqual(first.text, "Good to get to know you. Bye!")
         self.assertFalse(router.active)
         # Next message must bypass onboarding entirely.
-        second = router.route("hva er klokka?")
+        second = router.route("what time is it?")
         self.assertEqual(second.text, "normal answer")
-        self.assertEqual(inner.prompts[-1], "hva er klokka?")
+        self.assertEqual(inner.prompts[-1], "what time is it?")
 
     def test_skip_finishes_with_warm_message(self) -> None:
-        inner = FakeInner([_response("Helt greit, vi tar det senere.")])
+        inner = FakeInner([_response("That is fine, we will do it later.")])
         router = self._router(inner)
         response = router.route("/skip")
         self.assertFalse(router.active)
-        self.assertEqual(response.text, "Helt greit, vi tar det senere.")
+        self.assertEqual(response.text, "That is fine, we will do it later.")
         self.assertIn("stop the first conversation", inner.prompts[0])
 
     def test_router_commands_pass_through_untouched(self) -> None:
@@ -272,11 +272,11 @@ class TestOnboardingRouter(unittest.TestCase):
         self.assertEqual(inner.prompts[0], "/status")
 
     def test_max_turns_forces_completion(self) -> None:
-        inner = FakeInner([_response("Enda et svar") for _ in range(3)])
+        inner = FakeInner([_response("One more answer") for _ in range(3)])
         router = self._router(inner, max_turns=2)
-        router.route("melding 1")
+        router.route("message 1")
         self.assertTrue(router.active)
-        router.route("melding 2")
+        router.route("message 2")
         self.assertFalse(router.active)  # hit the cap
         # Persisted so a fresh router keeps the completed state.
         reopened = self._router(FakeInner([_response("x")]))
@@ -285,7 +285,7 @@ class TestOnboardingRouter(unittest.TestCase):
     def test_failed_response_does_not_advance(self) -> None:
         inner = FakeInner([_response("boom", success=False)])
         router = self._router(inner)
-        router.route("hei")
+        router.route("hi")
         self.assertEqual(router.state.turns, 0)
         self.assertTrue(router.active)
 

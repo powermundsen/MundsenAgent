@@ -8,6 +8,7 @@ import locale
 import os
 import secrets
 import tempfile
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Callable
 
@@ -19,9 +20,51 @@ from mundsen_agent.instance import (
     render_instance,
 )
 from mundsen_agent.paths import MundsenAgentPaths, ensure_private_directories
+from mundsen_agent.quiet_hours import DEFAULT_QUIET_HOURS, parse_quiet_hours
+from mundsen_agent.reminders import FOLLOW_UP_DAYS
 from mundsen_agent.skills import sync_skill_discovery
 
 Input = Callable[[str], str]
+
+RUNTIME_DEFAULTS: dict[str, str] = {
+    "MUNDSEN_AGENT_TIMEOUT_SECONDS": "900",
+    "MUNDSEN_CLAUDE_MODEL": "",
+    "MUNDSEN_CLAUDE_MODEL_ALIASES": "",
+    "MUNDSEN_CODEX_MODEL": "",
+    "MUNDSEN_CODEX_MODEL_ALIASES": "",
+    "MUNDSEN_CODEX_REASONING_EFFORT": "high",
+    "MUNDSEN_FEATURES": "",
+    "MUNDSEN_QUIET_HOURS": DEFAULT_QUIET_HOURS,
+    "MUNDSEN_REMINDER_FOLLOWUPS": "0",
+    "MUNDSEN_CIRCUIT_BREAKER_THRESHOLD": "3",
+    "MUNDSEN_CIRCUIT_BREAKER_COOLDOWN_SECONDS": "300",
+    "MUNDSEN_TRANSCRIBE_COMMAND": "",
+    "MUNDSEN_MERMAID_RENDER_COMMAND": "",
+    "MUNDSEN_ATTACHMENT_MAX_BYTES": "8388608",
+    "MUNDSEN_PROGRESS_INTERVAL_SECONDS": "45",
+    "MUNDSEN_MODULES": "",
+    "MUNDSEN_CALENDAR_COMMAND": "",
+    "MUNDSEN_CALENDAR_NOTIFICATIONS": "0",
+    "MUNDSEN_MORNING_BRIEF_COMMAND": "",
+    "MUNDSEN_MORNING_BRIEF_NOTIFICATIONS": "0",
+    "MUNDSEN_OBSERVABILITY_COMMAND": "",
+    "MUNDSEN_OBSERVABILITY_NOTIFICATIONS": "0",
+    "MUNDSEN_SMART_HOME_COMMAND": "",
+    "MUNDSEN_SMART_HOME_NOTIFICATIONS": "0",
+    "MUNDSEN_EMAIL_COMMAND": "",
+    "MUNDSEN_EMAIL_NOTIFICATIONS": "0",
+    "MUNDSEN_GROK": "0",
+    "MUNDSEN_GROK_COMMAND": "",
+    "MUNDSEN_GROK_MODEL": "",
+    "MUNDSEN_LOCAL_MODEL": "",
+    "MUNDSEN_BACKUP_AT": "03:30",
+    "MUNDSEN_BACKUP_DIR": "",
+    "MUNDSEN_BACKUP_PASSPHRASE_FILE": "",
+    "MUNDSEN_SELF_IMPROVE_AT": "",
+    "MUNDSEN_UPDATE_CHECK": "1",
+    "MUNDSEN_UPDATE_REPOSITORY": "powermundsen/MundsenAgent",
+}
+"""Every setting written to a new ``runtime.env``. All optional parts are off."""
 
 
 def _default_language() -> str:
@@ -29,7 +72,9 @@ def _default_language() -> str:
     if not language:
         language = os.environ.get("LANG", "")
     tag = language.split(".", 1)[0].replace("_", "-")
-    return tag.split("-", 1)[0].lower() if tag else "en"
+    short = tag.split("-", 1)[0].lower()
+    # The "C" locale is not a language.
+    return short if len(short) >= 2 and short.isalpha() else "en"
 
 
 def _default_timezone() -> str:
@@ -101,8 +146,13 @@ def _template(name: str, settings: InstanceSettings) -> str:
 def create_instance(
     paths: MundsenAgentPaths,
     settings: InstanceSettings,
+    *,
+    choices: Mapping[str, str] | None = None,
 ) -> list[Path]:
-    """Create only missing personal files and return those created."""
+    """Create only missing personal files and return those created.
+
+    ``choices`` overrides ``RUNTIME_DEFAULTS`` when ``runtime.env`` is new.
+    """
 
     settings = parse_instance_text(render_instance(settings))
     ensure_private_directories(
@@ -111,6 +161,7 @@ def create_instance(
             paths.instance_dir,
             paths.instance_dir / "memory",
             paths.instance_dir / "skills",
+            paths.instance_dir / "skill-drafts",
         )
     )
     files = {
@@ -118,6 +169,7 @@ def create_instance(
         paths.instance_dir / "AGENTS.md": _template("AGENTS.md.tmpl", settings),
         paths.instance_dir / "CLAUDE.md": _template("CLAUDE.md.tmpl", settings),
         paths.instance_dir / "AUTONOMY.md": _template("AUTONOMY.md.tmpl", settings),
+        paths.instance_dir / "schedule.md": _template("schedule.md.tmpl", settings),
         paths.instance_dir / "MEMORY.md": "# Memory\n\n",
         paths.instance_dir / "TODO.md": "# TODO\n\n",
         paths.instance_dir / "reminders.md": (
@@ -139,34 +191,9 @@ def create_instance(
 
     _atomic_private_write(
         paths.runtime_config_file,
-        "\n".join(
-            (
-                "MUNDSEN_AGENT_TIMEOUT_SECONDS=900",
-                "MUNDSEN_CLAUDE_MODEL=",
-                "MUNDSEN_CLAUDE_MODEL_ALIASES=",
-                "MUNDSEN_CODEX_MODEL=",
-                "MUNDSEN_CODEX_MODEL_ALIASES=",
-                "MUNDSEN_CODEX_REASONING_EFFORT=high",
-                "MUNDSEN_FEATURES=",
-                "MUNDSEN_CIRCUIT_BREAKER_THRESHOLD=3",
-                "MUNDSEN_CIRCUIT_BREAKER_COOLDOWN_SECONDS=300",
-                "MUNDSEN_TRANSCRIBE_COMMAND=",
-                "MUNDSEN_MERMAID_RENDER_COMMAND=",
-                "MUNDSEN_ATTACHMENT_MAX_BYTES=8388608",
-                "MUNDSEN_PROGRESS_INTERVAL_SECONDS=45",
-                "MUNDSEN_MODULES=",
-                "MUNDSEN_CALENDAR_COMMAND=",
-                "MUNDSEN_CALENDAR_NOTIFICATIONS=0",
-                "MUNDSEN_MORNING_BRIEF_COMMAND=",
-                "MUNDSEN_MORNING_BRIEF_NOTIFICATIONS=0",
-                "MUNDSEN_OBSERVABILITY_COMMAND=",
-                "MUNDSEN_OBSERVABILITY_NOTIFICATIONS=0",
-                "MUNDSEN_SMART_HOME_COMMAND=",
-                "MUNDSEN_SMART_HOME_NOTIFICATIONS=0",
-                "MUNDSEN_UPDATE_CHECK=1",
-                "MUNDSEN_UPDATE_REPOSITORY=powermundsen/MundsenAgent",
-                "",
-            )
+        "".join(
+            f"{key}={value}\n"
+            for key, value in {**RUNTIME_DEFAULTS, **(choices or {})}.items()
         ),
     )
     sync_skill_discovery(paths)
@@ -240,6 +267,72 @@ def configure_telegram(
     )
 
 
+def set_runtime_value(paths: MundsenAgentPaths, key: str, value: str) -> None:
+    """Change one setting in ``runtime.env`` and keep every other line."""
+
+    if "\n" in value:
+        raise ValueError("a setting must be one line")
+    lines = paths.runtime_config_file.read_text(encoding="utf-8").splitlines()
+    replacement = f"{key}={value}"
+    for index, line in enumerate(lines):
+        if line.split("=", 1)[0].strip() == key:
+            lines[index] = replacement
+            break
+    else:
+        lines.append(replacement)
+    _atomic_private_write(
+        paths.runtime_config_file, "\n".join(lines) + "\n", overwrite=True
+    )
+
+
+def ask_optional_choices(input_fn: Input) -> dict[str, str]:
+    """Ask about the optional parts most owners need. Enter keeps them off."""
+
+    def yes(prompt: str) -> bool:
+        return input_fn(f"{prompt} [y/N]: ").strip().lower() in {"y", "yes", "j", "ja"}
+
+    features: list[str] = []
+    if yes(
+        "Search your older notes for each message? Up to three matching "
+        "excerpts are then sent to the agent you use"
+    ):
+        features.append("memory-search")
+    if yes("Accept photos and documents in Telegram?"):
+        features.append("attachments")
+
+    while True:
+        quiet = (
+            input_fn(
+                "Quiet hours without reminders, or off "
+                f"[{DEFAULT_QUIET_HOURS}]: "
+            ).strip()
+            or DEFAULT_QUIET_HOURS
+        )
+        try:
+            parse_quiet_hours(quiet)
+            break
+        except ValueError:
+            print("Write it like 22-08, 22:30-07:00, or off.")
+
+    allowed = [str(number) for number in range(len(FOLLOW_UP_DAYS) + 1)]
+    while True:
+        follow_ups = (
+            input_fn(
+                "Times to follow up a reminder you have not marked as done, "
+                f"0-{allowed[-1]} [0]: "
+            ).strip()
+            or "0"
+        )
+        if follow_ups in allowed:
+            break
+        print(f"Choose a number from 0 to {allowed[-1]}.")
+    return {
+        "MUNDSEN_FEATURES": ",".join(features),
+        "MUNDSEN_QUIET_HOURS": quiet,
+        "MUNDSEN_REMINDER_FOLLOWUPS": follow_ups,
+    }
+
+
 def interactive_setup(
     paths: MundsenAgentPaths,
     *,
@@ -255,7 +348,10 @@ def interactive_setup(
         default_timezone = _default_timezone()
         name = input_fn("Assistant name [Mundsen Agent]: ").strip() or "Mundsen Agent"
         language = (
-            input_fn(f"Language tag [{default_language}]: ").strip()
+            input_fn(
+                "Which language should the assistant speak? "
+                f"(e.g. en, nb, de) [{default_language}]: "
+            ).strip()
             or default_language
         )
         timezone = (
@@ -283,7 +379,7 @@ def interactive_setup(
             technical_level=technical_level,
             preferred_agent=preferred,
         )
-        create_instance(paths, settings)
+        create_instance(paths, settings, choices=ask_optional_choices(input_fn))
     if not paths.secrets_file.exists():
         input_fn(
             "Create a Telegram bot with @BotFather, then press Enter to continue: "

@@ -1,248 +1,233 @@
-# Avhengighetsanalyse og uttrekksforslag
+# Dependency analysis and extraction proposal
 
-## Formål
+> Historical planning document from before the first code was written. It
+> describes the starting point and the plan, not the current code. For how
+> Mundsen Agent works now, see [architecture](architecture.md).
 
-Dette dokumentet kartlegger de vurderte kildefilene fra en eksisterende privat
-assistent uten å importere kildehistorikk eller persondata. Analysen bestemmer
-hva som kan gjenbrukes, hva som må skrives om og hva som skal utelates.
+## Purpose
 
-Ingen hel kildefil eller kildehistorikk er kopiert til Mundsen Agent. Den godkjente
-elleve-filers grunnpakken er nå implementert som ny, sanitert kode etter
-kontraktene i dette dokumentet.
+This document maps the reviewed source files of an earlier private assistant
+without importing source history or personal data. The analysis decides what can
+be reused, what must be rewritten and what should be left out.
 
-## Metode og status
+No whole source file and no source history was copied into Mundsen Agent. The
+base package was implemented as new, sanitized code following the contracts in
+this document.
 
-Kartleggingen kombinerte:
+## Method
 
-- Python AST for imports, toppnivådefinisjoner og miljøvariabler
-- tekstsøk etter absolutte stier, identiteter, integrasjoner og credential
-- gjennomgang av prosesskall, statefiler, logger og nettverksflyt
-- baselinekjøring av kildens isolerte testsuite
+The mapping combined:
 
-Baseline var 126 beståtte tester. Testene verifiserer nyttig adferd, men flere
-fixtures og testgrupper er personlige eller modulkoblede og skal derfor ikke
-kopieres direkte.
+- Python AST for imports, top-level definitions and environment variables
+- text search for absolute paths, identities, integrations and credentials
+- review of process calls, state files, logs and network flow
+- a baseline run of the source's isolated test suite
 
-## Nåværende avhengighetsgraf i kilden
+The baseline tests passed. They verify useful behaviour, but several fixtures and
+test groups are personal or tied to specific integrations and are therefore not
+copied directly.
+
+## Dependency graph of the source
 
 ```text
-telegram-claude-bridge.py
-├── runtime_env.py
-├── agent_router.py
-│   └── splunk_audit.py
-├── splunk_audit.py
-└── telegram_bridge_utils.py
+bridge script
+├── environment loader
+├── agent router
+│   └── audit helper
+├── audit helper
+└── bridge utilities
 
-send-telegram-message.py
-└── runtime_env.py
+message sender
+└── environment loader
 
-test_bridge.py
-├── agent_router.py
-├── telegram_bridge_utils.py
-├── telegram-claude-bridge.py, dynamisk import
-└── en privat webhook-bridge, dynamisk import
+bridge tests
+├── agent router
+├── bridge utilities
+├── bridge script, imported dynamically
+└── a private integration, imported dynamically
 ```
 
-Alle runtimefilene bruker bare Python-standardbiblioteket. Eksterne
-runtimeavhengigheter er Telegram Bot API, Claude Code CLI, Codex CLI og Git.
-Den gamle VM-prototypen bruker i tillegg Lima, Ubuntu og systemd, men dette er
-ikke nødvendig for native drift på en eldre Intel Mac.
+All runtime files used only the Python standard library. External runtime
+dependencies were the Telegram Bot API, Claude Code CLI, Codex CLI and Git. An
+old VM prototype also used Lima, Ubuntu and systemd, which native operation does
+not need.
 
-## Filvis vurdering
+## Assessment by component
 
-### `telegram-claude-bridge.py`
+### Bridge script
 
-**Størrelse og rolle:** Omtrent 1500 linjer. Long polling, chatkontroll,
-vedlegg, formattering, kø, avbrudd, progressmeldinger, callbacks, varsling,
-nettverksrecovery og prosesslivssyklus ligger i samme fil.
+**Role:** Long polling, chat control, attachments, formatting, queue,
+cancellation, progress messages, callbacks, notifications, network recovery and
+process lifecycle in one file.
 
-**Direkte lokale avhengigheter:**
+**Allowed logic after rewriting:**
 
-- `runtime_env.py`
-- `agent_router.py`
-- `splunk_audit.py`
-- `telegram_bridge_utils.py`
+- rejection of unknown chats before queue and agent calls
+- FIFO queue with one active job
+- cancellation token for `/kill` and the emergency stop `/stop`
+- `/new`, `/stop`, `/status`, agent selection and model selection
+- Telegram client for JSON calls, HTML replies and document attachments
+- reply context and callback choices
+- sanitized error response
+- controlled signal handling
 
-**Tillatt logikk etter omskriving:**
+**Must be removed or split out:**
 
-- avvisning av ukjent chat før kø og agentkall
-- FIFO-kø med én aktiv jobb
-- cancellation token for `/kill` og nødstoppen `/stop`
-- `/new`, `/stop`, `/status`, agentvalg og modellvalg
-- Telegram-klient for JSON-kall, HTML-svar og dokumentvedlegg
-- reply-kontekst og callbackvalg
-- sanitert feilrespons
-- kontrollert signalhåndtering
+- reading secrets and creating real runtime directories at import time
+- direct reading of an agent vendor's settings file
+- hard-coded persona, chat ID, model and personal language
+- logging of message text or text previews
+- direct coupling to an observability backend
+- operating-system-specific network control
+- media download commands
+- model-specific context pricing and cost text
+- global state files under a specific agent's directory
 
-**Må fjernes eller skilles ut:**
+**Conclusion:** Hybrid. The file is not copied. Reuse the logic at function level
+and split it into a Telegram client, bridge runtime and command adapter.
 
-- importtidslesing av hemmeligheter og oppretting av ekte runtimekataloger
-- direkte lesing av en agentleverandørs settingsfil
-- hardkodet persona, chat-ID, modell og personlig språk
-- logging av meldingstekst eller tekstpreview
-- direkte Splunk-kobling
-- macOS-spesifikk DNS-flush og Wi-Fi-styring
-- YouTube-nedlasting
-- modellspesifikk kontekstprising og kostnadstekst
-- globale statefiler under en bestemt agentkatalog
+### Agent router
 
-**Konklusjon:** Hybrid. Filen skal ikke kopieres. Gjenbruk logikken på
-funksjonsnivå og del den i Telegram-klient, bridge-runtime og kommandoadapter.
+**Role:** CLI process control, parsing, routing, fallback, circuit breakers,
+models, continuity, context building, Git versioning and special commands mixed
+together.
 
-### `agent_router.py`
+**Allowed logic after rewriting:**
 
-**Størrelse og rolle:** Omtrent 2500 linjer. CLI-prosesskontroll, parsing,
-routing, fallback, circuit breakers, modeller, kontinuitet, kontekstbygging,
-Git-versjonering og spesialkommandoer er blandet sammen.
+- shared `AgentResponse` and `RouterState`
+- controlled subprocess with timeout and cancellation
+- parsing of Claude stream JSON and Codex NDJSON
+- session resume and detection of resume mismatch
+- fallback classification and circuit breakers
+- local continuity for short follow-ups
+- `/claude`, `/codex`, `/auto`, `/status`, `/new` and `/stop`
+- sanitized user errors
 
-**Direkte lokal avhengighet:** `splunk_audit.py`.
+**Must become configurable:**
 
-**Tillatt logikk etter omskriving:**
+- binary paths, working directory, timeouts and state directory
+- model catalogue, aliases, default model and fallback order
+- language and text templates
+- the agents' CLI arguments and supported reasoning levels
+- which local context providers are active
 
-- felles `AgentResponse` og `RouterState`
-- kontrollert subprocess med timeout og cancellation
-- parsing av Claude stream-JSON og Codex NDJSON
-- session resume og kontroll av resume-mismatch
-- fallbackklassifisering og circuit breakers
-- lokal kontinuitet for korte oppfølginger
-- `/claude`, `/codex`, `/auto`, `/status`, `/new` og `/stop`
-- sanitert brukerfeil
+**Must be removed or moved:**
 
-**Må gjøres konfigurerbart:**
+- personal names and person-specific answer guidance
+- calendar reading from the host operating system
+- private repository paths and live-sync instructions
+- Git rollback of source code from chat
+- integration commands tied to one owner
+- model price tables and currency conversion
+- direct forwarding to an observability backend
+- topic-specific classification for private integrations
 
-- binærstier, arbeidskatalog, timeouts og statekatalog
-- modellkatalog, alias, standardmodell og fallbackrekkefølge
-- språk og tekstmaler
-- agentenes CLI-argumenter og støttede reasoningnivåer
-- hvilke lokale kontekstleverandører som er aktive
+**Conclusion:** Hybrid. Reuse algorithms and test contracts, but write a new
+router split into CLI adapters, models, continuity, commands and orchestration.
 
-**Må fjernes eller flyttes:**
+### Bridge utilities
 
-- personlig navn og personspesifikk svarguidance
-- kalenderlesing fra vertsoperativsystemet
-- private repo-stier og instruksjoner for live sync
-- Git-rollback av kildekode fra chat
-- YouTube-kommando og hardkodet chat-ID
-- modellpristabeller og valutakonvertering
-- direkte Splunk-audit
-- emnespesifikk klassifisering for helse, smarthjem og private dashboards
+**Role:** Markdown and HTML conversion, table rendering, chunking and extraction
+of SVG and Mermaid.
 
-**Konklusjon:** Hybrid. Gjenbruk algoritmer og testkontrakter, men skriv en ny
-router delt i CLI-adapter, modeller, kontinuitet, kommandoer og orkestrering.
+**Allowed directly after light sanitization:**
 
-### `telegram_bridge_utils.py`
+- escaping and allowlisting of Telegram HTML
+- markdown, code blocks and tables
+- chunking by finished HTML length
 
-**Størrelse og rolle:** Omtrent 230 linjer. Markdown- og HTML-konvertering,
-tabellrendering, chunking og uttrekk av SVG/Mermaid.
+**Moved out of the minimum:**
 
-**Tillatt direkte etter liten sanitering:**
+- writing visualization files, which needs its own attachment and retention
+  policy
 
-- escaping og allowlist av Telegram-HTML
-- markdown, kodeblokker og tabeller
-- chunking etter ferdig HTML-lengde
+**Conclusion:** Core. The cleanest first extraction candidate.
 
-**Flyttes ut av minimumet:**
+### Environment loader
 
-- skriving av visualiseringsfiler. Dette krever egen vedleggs- og
-  retention-policy.
+**Role:** Reads environment variables and falls back to a vendor-specific
+settings file in the home directory.
 
-**Konklusjon:** Kjerne. Dette er den reneste første uttrekkskandidaten.
+**Allowed idea:** one central configuration layer in which environment variables
+can override file configuration.
 
-### `runtime_env.py`
+**Must be rewritten:**
 
-**Størrelse og rolle:** Omtrent 40 linjer. Leser miljøvariabler og faller
-tilbake til en leverandørspesifikk settingsfil i hjemmekatalogen.
+- Mundsen Agent reads its own configuration and secrets files
+- paths are injected and can point to a temporary test environment
+- no agent vendor's settings file is used as a general secrets source
+- validation returns structured errors and does not mutate the environment at
+  import time
 
-**Tillatt idé:**
+**Conclusion:** Core idea, new implementation.
 
-- ett sentralt konfigurasjonslag
-- miljøvariabler kan overstyre filkonfigurasjon
+### Audit helper
 
-**Må skrives om:**
+**Role:** Writes JSONL to hard-coded locations.
 
-- Mundsen Agent skal lese egne config- og secretsfiler
-- stier skal injiseres og kunne peke til et midlertidig testmiljø
-- ingen agentleverandørs settingsfil skal brukes som generell secretskilde
-- validering skal returnere strukturerte feil, ikke mutere miljøet ved import
+**Allowed idea:** best-effort local JSONL audit with defensive serialization and
+field limits.
 
-**Konklusjon:** Kjerneidé, ny implementasjon.
+**Must be rewritten:**
 
-### `splunk_audit.py`
+- generic name and injected state directory
+- no hostname, chat ID, session ID, message text or raw errors by default
+- explicit allowlist of audit fields
+- private file permissions and safe rotation
+- forwarding to any external system is a later, optional module
 
-**Størrelse og rolle:** Omtrent 50 linjer. Skriver JSONL til en hardkodet
-primærsti og en global midlertidig fallbacksti.
+**Conclusion:** Local audit is core. Forwarding is not.
 
-**Tillatt idé:**
+### Message sender
 
-- best-effort lokal JSONL-audit
-- defensiv serialisering og feltgrenser
+A separate command line tool that sends one Telegram message. It overlaps with
+the Telegram client and is not needed in the first runtime commit.
 
-**Må skrives om:**
+**Conclusion:** Postponed.
 
-- generisk navn og injisert statekatalog
-- ingen hostname, chat-ID, session-ID, meldingstekst eller rå feil som standard
-- eksplisitt allowlist for auditfelt
-- private filrettigheter og sikker rotasjon
-- Splunk-forwarding blir en senere, valgfri modul
+### Bridge tests
 
-**Konklusjon:** Lokal audit er kjerne. Splunk er ikke kjerne.
+**Test contracts that can be recreated with fake data:**
 
-### `send-telegram-message.py`
+- fallback patterns and circuit breakers
+- agent commands and model selection
+- continuity, pending interaction, `/new` and `/stop`
+- secret sanitization
+- parsing of Claude and Codex output
+- CLI arguments and session resume
+- Telegram formatting, reply context, queue and cancellation
+- empty agent reply and user-facing error handling
 
-**Størrelse og rolle:** Omtrent 80 linjer. En separat CLI for å sende én
-Telegram-melding.
+**Not copied:**
 
-Logikken overlapper Telegram-klienten og er ikke nødvendig for første
-runtimecommit. Senere kan en tynn administrasjonskommando bygges oppå samme
-klient, med eksplisitt bekreftelse i kallende arbeidsflyt.
+- real names, chat IDs, paths or vendor tokens
+- tests for private webhooks or domain integrations
+- model prices and currency calculation
+- person-specific prompts and texts
+- tests that require or can find a real home directory
 
-**Konklusjon:** Utsettes.
+**Conclusion:** Use as a behaviour reference. Write new tests with an isolated
+`HOME` and XDG config, state and cache.
 
-### `test_bridge.py`
+### Design principles and the old VM prototype
 
-**Størrelse og rolle:** Omtrent 1700 linjer og 126 baselinetester.
+The principles for dual-agent fallback, continuity, queue, `/kill` and `/stop`
+are generic and can be rewritten. The old prototype gave useful experience with
+Lima, interactive CLI sign-in, systemd and idempotent file creation.
 
-**Testkontrakter som kan gjenskapes med falske data:**
+These patterns are not carried forward:
 
-- fallbackmønstre og circuit breakers
-- agentkommandoer og modellvalg
-- kontinuitet, pending interaction, `/new` og `/stop`
-- secretsanitering
-- Claude- og Codex-outputparsing
-- CLI-argumenter og session resume
-- Telegram-formattering, reply-kontekst, kø og cancellation
-- tomt agentsvar og brukerrettet feilhåndtering
+- cloning a personal repository
+- credentials in a Git remote URL
+- automatic installation from `main`
+- in-place copying of new runtime files
+- automatic restart without an approved release
+- private endpoints and personal service names
 
-**Skal ikke kopieres:**
-
-- ekte navn, chat-ID-er, stier eller leverandørtoken
-- tester for private webhooker eller domeneintegrasjoner
-- modellpriser og lokal valutaberegning
-- personspesifikk kvalitetsprompt, kalender eller rollbacktekst
-- tester som krever eller kan finne ekte hjemmekatalog
-
-**Konklusjon:** Bruk som adferdsreferanse. Skriv nye tester med isolert
-`HOME`, XDG config, state og cache.
-
-### Privat bridgeprotokoll og gammel VM-prototype
-
-Designprinsippene for dual-agent fallback, kontinuitet, kø, `/kill` og `/stop` er
-generiske og kan omskrives. Den gamle VM-prototypen gir nyttig erfaring med
-Lima, interaktiv CLI-auth, systemd og idempotent filopprettelse.
-
-Følgende mønstre skal ikke videreføres:
-
-- kloning av et personlig repo
-- credential i Git remote-URL
-- automatisk installasjon fra `main`
-- inplace-kopiering av nye runtimefiler
-- automatisk restart uten godkjent release
-- private observability-endepunkter og personlige tjenestenavn
-
-## Målarkitektur for kode
+## Planned code layout
 
 ```text
-src/mundsen/
+src/mundsen_agent/
 ├── config.py
 ├── paths.py
 ├── audit.py
@@ -252,16 +237,13 @@ src/mundsen/
 │   └── runtime.py
 ├── router/
 │   ├── models.py
-│   ├── cli.py
-│   ├── continuity.py
-│   ├── commands.py
+│   ├── ...
 │   └── router.py
-└── updater/
-    ├── manifest.py
-    └── releases.py
+├── release.py
+└── updater.py
 ```
 
-Avhengighetsretningen skal være:
+The intended direction of dependencies:
 
 ```text
 paths <- config <- bridge/runtime
@@ -272,60 +254,24 @@ audit <-----+------ router
 telegram_format <- telegram_client <- bridge/runtime
 ```
 
-Ingen modul får utføre filskriving, nettverkskall eller prosessstart ved import.
+No module may write files, make network calls or start processes on import.
 
-## Første kodecommit, gjennomført
+## Order of extraction
 
-Commit `63e5747` etablerer bare disse trygge bladmodulene:
+The first code commit contained only the safe leaf modules (`paths`, `config`,
+`audit` and `telegram_format`) with their tests, and no Telegram networking,
+agent process, instance template, installer, updater or optional module.
 
-1. `pyproject.toml`
-2. `src/mundsen/__init__.py`
-3. `src/mundsen/paths.py`
-4. `src/mundsen/config.py`
-5. `src/mundsen/audit.py`
-6. `src/mundsen/bridge/__init__.py`
-7. `src/mundsen/bridge/telegram_format.py`
-8. `tests/test_paths.py`
-9. `tests/test_config.py`
-10. `tests/test_audit.py`
-11. `tests/test_telegram_format.py`
+After that, the plan was:
 
-Pakken kopierer ikke en hel kildefil. Formatteringsalgoritmene er saniterte
-fra hjelpefilen. Config og audit er implementert på nytt etter kontraktene i
-`PRIVACY.md` og `SECURITY.md`. Alle 36 nye tester består.
+1. Router data models, CLI parsers and subprocess control.
+2. Sessions and continuity with XDG state and atomic file writing.
+3. Routing, fallback and a generic command catalogue.
+4. Telegram client and queue runtime.
+5. `instance.yaml`, generation of an empty personal instance, and instructions
+   connected as data.
+6. Native macOS installer and LaunchAgent, with Lima and systemd as a separate,
+   optional isolation profile later.
+7. Release manifest, metadata check, approval, atomic upgrade and rollback.
 
-Commiten skal ikke inneholde:
-
-- Telegram-nettverk
-- agentprosess eller modellnavn
-- personlig instansmal
-- installer eller service
-- updater
-- valgfri modul
-
-Det gir en liten, testbar grunnmur før router og bridge trekkes ut.
-
-## Plan etter første kodecommit
-
-1. Legg til routerens datamodeller, CLI-parsere og subprocess-kontroll.
-2. Legg til session og kontinuitet med XDG-state og atomisk filskriving.
-3. Legg til routing, fallback og generisk kommandokatalog.
-4. Legg til Telegram-klient og kø-runtime.
-5. Definer `instance.yaml`, generer tom personlig instans og koble instruksjoner
-   inn som data.
-6. Bygg native macOS-installer og LaunchAgent. Legg Lima og systemd til som en
-   separat, valgfri isolasjonsprofil senere.
-7. Bygg release-manifest, metadata-sjekk, godkjenning, atomisk oppgradering og
-   rollback.
-
-Hvert trinn får egne tester og personvernport før neste trinn.
-
-## Godkjenningsport
-
-Prosjekteieren godkjente 2026-07-28 både den avgrensede elleve-filers
-kodecommitten og kontrollert omskriving av den korte Mundsen Agent-historikken.
-Begge handlingene er gjennomført og pushet.
-
-Godkjenningen omfattet bare de elleve kode- og testfilene over. Router,
-Telegram-nettverk, installer, runtime/deploy og updater krever nye,
-avgrensede gjennomganger når de konkrete diffene er klare.
+Each step has its own tests and privacy gate before the next one.

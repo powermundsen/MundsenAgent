@@ -13,38 +13,38 @@ from mundsen_agent.bridge.telegram_format import (
 class TestTelegramFormatting(unittest.TestCase):
     def test_inline_markdown_and_header_become_html(self) -> None:
         rendered = markdown_to_telegram_html(
-            "# Status\n**Ferdig** og *klar* med `kode`."
+            "# Status\n**Done** and *ready* with `code`."
         )
 
         self.assertIn("<b>Status</b>", rendered)
-        self.assertIn("<b>Ferdig</b>", rendered)
-        self.assertIn("<i>klar</i>", rendered)
-        self.assertIn("<code>kode</code>", rendered)
+        self.assertIn("<b>Done</b>", rendered)
+        self.assertIn("<i>ready</i>", rendered)
+        self.assertIn("<code>code</code>", rendered)
 
     def test_markdown_table_becomes_preformatted_box(self) -> None:
         rendered = markdown_to_telegram_html(
-            "| Navn | Status |\n|---|---|\n| Eksempel | Klar |"
+            "| Name | Status |\n|---|---|\n| Example | Ready |"
         )
 
         self.assertTrue(rendered.startswith("<pre>"))
-        self.assertIn("Eksempel", rendered)
+        self.assertIn("Example", rendered)
         self.assertIn("┌", rendered)
 
     def test_table_renderer_handles_uneven_rows(self) -> None:
         rendered = render_table_block(
-            ["| A | B |", "|---|---|", "| bare én |"]
+            ["| A | B |", "|---|---|", "| only one |"]
         )
 
-        self.assertIn("bare én", rendered)
+        self.assertIn("only one", rendered)
         self.assertTrue(rendered.endswith("┘"))
 
     def test_simple_telegram_html_is_preserved(self) -> None:
-        rendered = markdown_to_telegram_html("<b>trygt</b>")
-        self.assertEqual(rendered, "<b>trygt</b>")
+        rendered = markdown_to_telegram_html("<b>safe</b>")
+        self.assertEqual(rendered, "<b>safe</b>")
 
     def test_tags_with_attributes_and_unknown_tags_are_escaped(self) -> None:
         rendered = markdown_to_telegram_html(
-            '<a href="https://example.invalid">lenke</a><script>x</script>'
+            '<a href="https://example.invalid">link</a><script>x</script>'
         )
 
         self.assertIn("&lt;a href=", rendered)
@@ -53,7 +53,7 @@ class TestTelegramFormatting(unittest.TestCase):
         self.assertNotIn("<script>", rendered)
 
     def test_existing_entity_and_inline_code_are_not_double_escaped(self) -> None:
-        rendered = markdown_to_telegram_html("A &amp; B og `A &amp; B`")
+        rendered = markdown_to_telegram_html("A &amp; B and `A &amp; B`")
 
         self.assertEqual(rendered.count("&amp;"), 2)
         self.assertNotIn("&amp;amp;", rendered)
@@ -76,7 +76,7 @@ class TestTelegramFormatting(unittest.TestCase):
         self.assertEqual(rendered, "<pre>hello\nworld</pre>")
 
     def test_plain_long_line_is_split_to_rendered_limit(self) -> None:
-        source = ("tekst & mer " * 120).strip()
+        source = ("text & more " * 120).strip()
         chunks = chunk_markdown(source, max_html=100)
 
         self.assertGreater(len(chunks), 1)
@@ -98,7 +98,7 @@ class TestTelegramFormatting(unittest.TestCase):
     def test_empty_and_invalid_limits(self) -> None:
         self.assertEqual(chunk_markdown(""), [""])
         with self.assertRaises(ValueError):
-            chunk_markdown("tekst", max_html=20)
+            chunk_markdown("text", max_html=20)
 
     def test_chunker_handles_deterministic_special_character_fuzz(self) -> None:
         randomizer = random.Random(42)

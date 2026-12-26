@@ -1,189 +1,204 @@
-# Installasjon
+# Installation
 
 ## Status
 
-Installer, oppsett, agentautentisering og lokal tjeneste er implementert i
-utviklingskandidaten. `main` skal fortsatt ikke brukes som produksjonsruntime
-før en fersk installasjon er verifisert i en separat OS-bruker eller VM uten
-tilgang til en eksisterende assistent.
+The installer, setup, agent authentication and local service are implemented in
+the development candidate. `main` should still not be used as a production
+runtime until a fresh installation has been verified in a separate OS user or VM
+without access to an existing assistant.
 
-## Første referanseplattform
+## First reference platform
 
-- macOS på Intel eller Apple Silicon
-- `curl`, `tar` og minst 1,5 GiB ledig diskplass
-- tilgang til det offentlige Mundsen Agent-repoet eller en versjonert installasjonspakke
-- Claude- og ChatGPT-abonnement for agentene som skal brukes
-- egen Telegram-bot og én godkjent privat chat
+- macOS on Intel or Apple Silicon
+- `curl`, `tar` and at least 1.5 GiB of free disk space
+- access to the public Mundsen Agent repository or a versioned installer package
+- a Claude and/or ChatGPT subscription for the agents you want to use
+- your own Telegram bot and one approved private chat
 
-Installeren henter administrert Python 3.12 og de offisielle Claude Code- og
-Codex CLI-installasjonene under den valgte Mundsen Agent-katalogen. Maskinen trenger
-ikke lokal modell, GPU eller Apple Silicon.
+The installer fetches managed Python 3.12 and the official Claude Code and Codex
+CLI installations into the chosen Mundsen Agent directory. The computer needs no
+local model, GPU or Apple Silicon.
 
-Native macOS er standard. En egen lokal runtimebruker anbefales for å begrense
-filtilgang. Lima med Linux-VM blir et valgfritt isolasjonsvalg for maskiner som
-har nok ressurser. Vanlig Linux regnes ikke som støttet før installasjon,
-tjenestehåndtering og rollback er testet der.
+Native macOS is the default. A separate local runtime user is recommended to
+limit file access. A Lima Linux VM may become an optional isolation choice for
+machines with enough resources. The installer and service handling also run on
+Linux, but plain Linux is not considered supported until installation, service
+handling and rollback have been tested there.
 
-## Tilgang som må opprettes
+## Access you need to create
 
-Brukeren eller administratoren må ha:
+The user or administrator needs:
 
-1. En egen Telegram-bot hos BotFather.
-2. Tilgang til det offentlige Mundsen Agent-repoet eller en kontrollert
-   installasjonspakke. Vanlig lesing krever ikke GitHub-innlogging.
-3. Claude-abonnement dersom Claude skal brukes.
-4. ChatGPT-abonnement dersom Codex skal brukes.
+1. Their own Telegram bot from BotFather.
+2. Access to the public Mundsen Agent repository or a controlled installer
+   package. Ordinary reading needs no GitHub sign-in.
+3. A Claude subscription if Claude is to be used.
+4. A ChatGPT subscription if Codex is to be used.
 
-En administrator-PAT skal ikke installeres hos brukeren. Private nøkler og
-token skal aldri sendes i chat eller lagres i repoet.
+An administrator PAT must not be installed on a user's machine. Private keys and
+tokens must never be sent in chat or stored in the repository.
 
-## To kommandoer fra repo
+## Two commands from the repository
 
 ```sh
 git clone https://github.com/powermundsen/MundsenAgent.git "$HOME/MundsenAgent-source"
 bash "$HOME/MundsenAgent-source/installer/install.sh" "$HOME/MundsenAgent"
 ```
 
-En versjonert, selvutpakkende installasjonspakke skal erstatte kloningen når
-den isolerte pilotporten er bestått. `main` er fortsatt bare en utviklingskilde.
+A versioned, self-extracting installer package will replace the clone once the
+isolated pilot gate has passed. `main` is still only a development source.
 
-Kildeklonen og runtimekatalogen skal aldri være samme katalog. Installeren
-avviser runtime under en Git-arbeidskopi, umerkede kataloger som allerede
-inneholder filer, og en ugyldig Mundsen Agent-rotmarkør. Dermed kan instans,
-konfigurasjon og provider-auth ikke havne i kildekoderepoet ved et uhell.
+The source clone and the runtime directory must never be the same directory. The
+installer rejects a runtime inside a Git working copy, unmarked directories that
+already contain files, and an invalid Mundsen Agent root marker. This keeps the
+instance, configuration and provider sign-in from ending up in the source
+repository by accident.
 
-## Implementert installasjonsflyt
+## The installation flow
 
-Installeren:
+The installer:
 
-1. Kontrollerer operativsystem, CPU-arkitektur, diskplass, `curl` og `tar`.
-2. Krever en tom eller tidligere merket Mundsen Agent-rot og setter modus `0700`.
-3. Legger Mundsen Agent i en versjonert releasekatalog.
-4. Installerer administrert Python 3.12 lokalt.
-5. Starter de offisielle installasjonene av Claude Code og Codex CLI i et tomt,
-   allowlistet miljø med egne HOME-, XDG- og credentialkataloger.
-6. Spør om assistentnavn, språk, tidssone, tone, teknisk nivå og agentvalg.
-7. Oppretter personlig instans uten å overskrive eksisterende filer.
-8. Leser Telegram-token skjult, verifiserer boten og parer nøyaktig én privat
-   chat med en tilfeldig kode.
-9. Starter interaktiv abonnementsinnlogging for valgt agent.
-10. Tilbyr LaunchAgent på macOS eller systemd-brukertjeneste på Linux.
-11. Sender bare velkomstmelding etter et eget bekreftelsesspørsmål.
+1. Checks operating system, CPU architecture, disk space, `curl` and `tar`.
+2. Requires an empty or previously marked Mundsen Agent root and sets mode
+   `0700`.
+3. Puts Mundsen Agent in a versioned release directory.
+4. Installs managed Python 3.12 locally.
+5. Runs the official Claude Code and Codex CLI installers in an empty,
+   allowlisted environment with their own HOME, XDG and credential directories.
 
-Installer skal kunne kjøres på nytt. Eksisterende personlige filer skal
-beholdes. En eksisterende release med samme versjon må bestå sin lagrede
-integritetssjekk og blir aldri stilletiende overskrevet eller godkjent på nytt.
-Valgfri Lima-installasjon dokumenteres som en separat profil og skal ikke gjøre
-native maskinvare til et indirekte krav.
+It then starts setup (skip this with `--no-setup`), which:
 
-## Installerte stier
+6. Asks for assistant name, the language the assistant should speak (for example
+   `en`, `nb` or `de`), timezone, tone, technical level and preferred agent. It
+   then asks about search in older notes, attachments, quiet hours and reminder
+   follow-ups. Enter keeps the default.
+7. Creates the personal instance without overwriting existing files.
+8. Reads the Telegram token hidden, verifies the bot and pairs exactly one
+   private chat with a random code.
+9. Starts interactive subscription sign-in for the chosen agents.
+10. Asks separately whether the assistant may send the first Telegram message.
+11. Offers a LaunchAgent on macOS or a systemd user service on Linux.
 
-| Innhold | Sti under valgt rot | Rettighet |
+The installer can be run again. Existing personal files are kept. An existing
+release with the same version must pass its stored integrity check and is never
+silently overwritten or approved anew. An optional Lima installation would be
+documented as a separate profile and must not make native hardware an indirect
+requirement.
+
+## Installed paths
+
+| Content | Path under the chosen root | Permission |
 |---|---|---|
-| Mundsen Agent-releases | `releases/<versjon>` | `0700` |
-| Aktiv release | `current` | atomisk symlink |
-| Personlig instans | `instance/` | `0700` |
-| Runtimekonfig | `config/runtime.env` | `0600` |
-| Hemmeligheter | `config/secrets.env` | `0600` |
-| State og logger | `state/` | `0700` |
-| Claude-runtime og auth | `providers/home/` | `0700` |
-| Codex-runtime og auth | `providers/bin/`, `providers/codex/` | `0700` |
-| Python og verktøy | `tools/` | `0700` |
+| Mundsen Agent releases | `releases/<version>` | `0700` |
+| Active release | `current` | atomic symlink |
+| Personal instance | `instance/` | `0700` |
+| Runtime configuration | `config/runtime.env` | `0600` |
+| Secrets | `config/secrets.env` | `0600` |
+| State and logs | `state/` | `0700` |
+| Claude runtime and sign-in | `providers/home/` | `0700` |
+| Codex runtime and sign-in | `providers/bin/`, `providers/codex/` | `0700` |
+| Python and tools | `tools/` | `0700` |
 
-## Personlig instans
+## Personal instance
 
-Førstegangsinstallasjonen oppretter:
+The first installation creates:
 
 ```text
 <Mundsen Agent>/instance/
 ├── instance.yaml
 ├── AGENTS.md
 ├── CLAUDE.md
+├── AUTONOMY.md
 ├── MEMORY.md
 ├── TODO.md
 ├── reminders.md
+├── schedule.md
 ├── memory/
 │   ├── user_profile.md
 │   ├── open-threads.md
 │   └── setup-wishlist.md
-└── skills/
+├── skills/
+└── skill-drafts/
 ```
 
-Ved setup opprettes også administrerte providerlenker:
+Setup also creates managed provider links:
 
 ```text
 <Mundsen Agent>/providers/home/.claude/skills/
 <Mundsen Agent>/providers/home/.agents/skills/
 ```
 
-De peker til Mundsen Agents bundled skills og eventuelle private skills i
-`instance/skills/`. Mundsen Agent avviser navnekollisjoner og rører ikke urelaterte
-provider-skills.
+They point to Mundsen Agent's bundled skills and any private skills in
+`instance/skills/`. Mundsen Agent handles name collisions and does not touch
+unrelated provider skills.
 
-Ingen fil skal inneholde fakta om en ekte person før brukeren eller assistenten
-selv legger dem til lokalt.
+No file contains facts about a real person until the user or the assistant adds
+them locally.
 
-## Hemmelighetsmal
+## Secrets template
 
-Minimumsfelt:
+Minimum fields:
 
 ```dotenv
 TELEGRAM_BOT_TOKEN=
 TELEGRAM_CHAT_ID=
 ```
 
-Det offentlige repoet trenger ikke token for update discovery. En valgfri
-GitHub-credential for en privat fork legges i samme private fil som
-`MUNDSEN_GITHUB_TOKEN`, og må tilhøre brukeren selv.
+The public repository needs no token for update discovery. An optional GitHub
+credential for a private fork goes in the same private file as
+`MUNDSEN_GITHUB_TOKEN`, and must belong to the user.
 
-Ikke-hemmelige valg ligger i `config/runtime.env`:
+Non-secret choices live in `config/runtime.env`. Some of the fields:
 
 ```dotenv
+MUNDSEN_FEATURES=
+MUNDSEN_QUIET_HOURS=22-08
+MUNDSEN_REMINDER_FOLLOWUPS=0
 MUNDSEN_MODULES=
 MUNDSEN_UPDATE_CHECK=1
 MUNDSEN_UPDATE_REPOSITORY=powermundsen/MundsenAgent
 ```
 
-`MUNDSEN_MODULES` er tom som standard. Se [local-health](local-health.md) for
-eksplisitt aktivering av lokal helseimport.
+`MUNDSEN_MODULES` is empty by default. See [local-health](local-health.md) for
+explicitly enabling local health import, and [connectors](connectors.md) for
+module settings. The installer never writes a secret value to terminal output.
 
-Moduler legger egne felter til en dokumentert modulfil. Installer skal aldri
-skrive en hemmelig verdi til terminaloutput.
+## Verification
 
-## Verifisering
+`mundsen-agent health` should show, after a successful installation:
 
-En vellykket installasjon skal vise:
+- an active, verified Mundsen Agent release
+- a valid instance schema
+- private file permissions
+- both agent CLIs installed and at least one signed in
+- the Telegram API reachable (with `--network`)
+- an active LaunchAgent on macOS or systemd user service on Linux
 
-- aktiv, verifisert Mundsen Agent-versjon
-- gyldig instansskjema
-- private filrettigheter
-- tilgjengelig valgt agent-CLI
-- Telegram API tilgjengelig
-- LaunchAgent aktiv på macOS eller systemd-brukertjeneste aktiv på Linux
-- health check med tilgang bare til eksplisitt konfigurerte kataloger
+An unprompted welcome message is only sent after you have confirmed it
+separately. Without approval, the first conversation starts when you write.
 
-En uoppfordret velkomstmelding sendes bare etter et eget bekreftelsesspørsmål.
-Uten godkjenning starter førstesamtalen først når brukeren selv skriver.
+## Safe test boundary
 
-## Sikker testgrense
+A changed `HOME` alone is not a safe installation test. A vendor installation
+program can still find and change global tools through `PATH` or other inherited
+environment variables. Mundsen Agent therefore runs both vendor installations
+with `env -i` and a small allowlist.
 
-En endret `HOME` er ikke alene en sikker installasjonstest. Et
-leverandørinstallasjonsprogram kan fortsatt finne og endre globale verktøy via
-`PATH` eller andre arvede miljøvariabler. Mundsen Agent kjører derfor begge
-leverandørinstallasjonene med `env -i` og en liten allowlist.
+Developers must never run these installations against a user that already runs
+an assistant. Simulated tests can be run locally. Real installation, update and
+uninstall must be tested in a disposable OS user or VM without access to an
+existing runtime, configuration, memories or sign-in.
 
-Utviklere skal aldri kjøre disse installasjonene mot en bruker som allerede
-driver en assistent. Simulerte tester kan kjøres lokalt. Ekte installasjon,
-oppdatering og avinstallering skal testes i en disponibel OS-bruker eller VM
-uten tilgang til eksisterende runtime, konfigurasjon, minner eller auth.
+## Uninstall
 
-## Avinstallasjon
+```sh
+mundsen-agent uninstall
+mundsen-agent uninstall --purge-runtime
+```
 
-Avinstallasjon skal skille mellom:
-
-- stopp og fjerning av runtimekode
-- valgfri eksport eller bevaring av personlig instans
-- eksplisitt sletting av secrets, state, logger, cache og backups
-- fjerning av eventuell lokal read-only GitHub-tilgang
-
-Personlig instans skal aldri slettes som en implisitt del av avinstallasjon.
+The first removes the background service and keeps everything else. The second
+also removes, after confirmation, releases, provider programs, tools, cache and
+the launch wrapper. The instance, configuration, state and logs are preserved.
+Deleting those, including secrets and backups, and revoking any read-only GitHub
+access, are separate manual actions. The personal instance is never deleted
+implicitly.

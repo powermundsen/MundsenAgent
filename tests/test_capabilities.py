@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import unittest
 from pathlib import Path
 
@@ -7,7 +8,7 @@ from mundsen_agent.paths import MundsenAgentPaths
 from mundsen_agent.router.agents import ClaudeAdapter, CodexAdapter
 from mundsen_agent.router.capabilities import (
     CapabilityError,
-    claude_allowed_tools,
+    claude_available_tools,
     codex_sandbox,
 )
 from mundsen_agent.router.process import CommandResult
@@ -31,24 +32,48 @@ class TestCapabilityBoundary(unittest.TestCase):
     def setUp(self) -> None:
         self.paths = MundsenAgentPaths.from_root(Path("/tmp/mundsen-agent-capability-test"))
 
-    def test_claude_command_grants_exactly_the_local_only_tools(self) -> None:
+    def _claude_command(self, paths: MundsenAgentPaths | None = None) -> list[str]:
         recorded: list[list[str]] = []
-        adapter = ClaudeAdapter(
-            self.paths,
+        ClaudeAdapter(
+            paths or self.paths,
             executable="/nonexistent/claude",
             runner=_recording_runner(recorded),
-        )
-        adapter.call("hei")
-
+        ).call("hi")
         self.assertEqual(len(recorded), 1)
-        command = recorded[0]
-        self.assertIn("--allowedTools", command)
-        granted = command[command.index("--allowedTools") + 1]
-        self.assertEqual(granted, "Read,Edit,Write,Glob,Grep")
-        # No capability that can reach another person, service, or account.
+        return recorded[0]
+
+    def test_claude_session_contains_exactly_the_local_only_tools(self) -> None:
+        command = self._claude_command()
+
+        # --tools decides what exists. --allowedTools alone removes nothing.
+        self.assertEqual(
+            command[command.index("--tools") + 1],
+            "Read,Edit,Write,Glob,Grep,Skill",
+        )
+        self.assertIn("--strict-mcp-config", command)
         for forbidden in ("Bash", "WebFetch", "WebSearch", "Task", "--dangerously"):
-            self.assertNotIn(forbidden, granted)
             self.assertNotIn(forbidden, " ".join(command))
+
+    def test_file_tools_are_not_approved_outside_the_instance(self) -> None:
+        command = self._claude_command()
+        settings = json.loads(command[command.index("--settings") + 1])
+
+        self.assertEqual(command[command.index("--allowedTools") + 1], "Skill")
+        attachments = self.paths.attachments_dir
+        self.assertEqual(
+            set(settings["permissions"]["allow"]),
+            {f"Read(/{attachments}/**)", f"Read(/{attachments.resolve()}/**)"},
+        )
+        self.assertTrue(settings["disableAllHooks"])
+        self.assertTrue(settings["disableSkillShellExecution"])
+
+    def test_pattern_characters_in_the_path_never_widen_access(self) -> None:
+        command = self._claude_command(
+            MundsenAgentPaths.from_root(Path("/tmp/agent*(test)"))
+        )
+        settings = json.loads(command[command.index("--settings") + 1])
+
+        self.assertNotIn("permissions", settings)
 
     def test_codex_command_uses_a_workspace_sandbox(self) -> None:
         recorded: list[list[str]] = []
@@ -57,7 +82,7 @@ class TestCapabilityBoundary(unittest.TestCase):
             executable="/nonexistent/codex",
             runner=_recording_runner(recorded),
         )
-        adapter.call("hei")
+        adapter.call("hi")
 
         command = recorded[0]
         self.assertIn("--sandbox", command)
@@ -68,14 +93,14 @@ class TestCapabilityBoundary(unittest.TestCase):
         for tool in ("Bash", "WebFetch", "WebSearch", "Task"):
             with self.subTest(tool=tool):
                 with self.assertRaises(CapabilityError):
-                    claude_allowed_tools(("Read", tool))
+                    claude_available_tools(("Read", tool))
 
     def test_adapter_refuses_an_external_grant_at_construction(self) -> None:
         with self.assertRaises(CapabilityError):
             ClaudeAdapter(
                 self.paths,
                 executable="/nonexistent/claude",
-                allowed_tools=("Read", "Bash"),
+                tools=("Read", "Bash"),
             )
         with self.assertRaises(CapabilityError):
             CodexAdapter(
@@ -86,11 +111,11 @@ class TestCapabilityBoundary(unittest.TestCase):
 
     def test_empty_or_duplicated_grants_are_refused(self) -> None:
         with self.assertRaises(CapabilityError):
-            claude_allowed_tools(())
+            claude_available_tools(())
         with self.assertRaises(CapabilityError):
-            claude_allowed_tools(("Read", "Read"))
+            claude_available_tools(("Read", "Read"))
         with self.assertRaises(CapabilityError):
-            claude_allowed_tools(("",))
+            claude_available_tools(("",))
 
     def test_read_only_sandbox_is_permitted(self) -> None:
         self.assertEqual(codex_sandbox("read-only"), "read-only")

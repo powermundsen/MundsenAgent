@@ -53,7 +53,7 @@ class FakeRouter:
         cancel_event: Event | None = None,
     ) -> AgentResponse:
         self.calls.append((message, cancel_event))
-        return AgentResponse("**Svar**", "claude", True)
+        return AgentResponse("**Answer**", "claude", True)
 
 
 class BrokenRouter:
@@ -131,21 +131,21 @@ class TestTelegramRuntime(unittest.TestCase):
 
     def test_allowed_text_is_queued_routed_and_formatted(self) -> None:
         self.bridge.process_update(
-            {"message": {"chat": {"id": 1001}, "text": "Hei"}}
+            {"message": {"chat": {"id": 1001}, "text": "Hello"}}
         )
         processed = self.bridge.process_one_job()
 
         self.assertTrue(processed)
-        self.assertEqual(self.router.calls[0][0], "Hei")
-        self.assertEqual(self.client.messages, [(1001, "<b>Svar</b>")])
+        self.assertEqual(self.router.calls[0][0], "Hello")
+        self.assertEqual(self.client.messages, [(1001, "<b>Answer</b>")])
         self.assertEqual(self.client.typing, [1001])
 
     def test_kill_sets_active_cancel_and_clears_queue(self) -> None:
         self.bridge.process_update(
-            {"message": {"chat": {"id": 1001}, "text": "første"}}
+            {"message": {"chat": {"id": 1001}, "text": "first"}}
         )
         self.bridge.process_update(
-            {"message": {"chat": {"id": 1001}, "text": "fortsett"}}
+            {"message": {"chat": {"id": 1001}, "text": "continue"}}
         )
         active = Event()
         self.bridge.current_cancel = active
@@ -156,7 +156,7 @@ class TestTelegramRuntime(unittest.TestCase):
 
         self.assertTrue(active.is_set())
         self.assertTrue(self.bridge.jobs.empty())
-        self.assertIn("stoppes", self.client.messages[-1][1])
+        self.assertIn("Stopping", self.client.messages[-1][1])
 
     def test_kill_clears_deferred_persisted_jobs(self) -> None:
         root = Path(self.tempdir.name)
@@ -188,10 +188,10 @@ class TestTelegramRuntime(unittest.TestCase):
 
     def test_stop_cancels_queue_and_requests_both_session_closures(self) -> None:
         self.bridge.process_update(
-            {"message": {"chat": {"id": 1001}, "text": "første"}}
+            {"message": {"chat": {"id": 1001}, "text": "first"}}
         )
         self.bridge.process_update(
-            {"message": {"chat": {"id": 1001}, "text": "fortsett"}}
+            {"message": {"chat": {"id": 1001}, "text": "continue"}}
         )
         active = Event()
         self.bridge.current_cancel = active
@@ -203,14 +203,14 @@ class TestTelegramRuntime(unittest.TestCase):
         self.assertTrue(active.is_set())
         self.assertTrue(self.bridge.jobs.empty())
         self.assertEqual(self.router.calls[-1][0], "/stop")
-        self.assertIn("begge agent-sesjonene lukkes", self.client.messages[-1][1])
+        self.assertIn("closing all agent sessions", self.client.messages[-1][1])
 
     def test_non_text_message_gets_short_supported_type_response(self) -> None:
         self.bridge.process_update(
             {"message": {"chat": {"id": 1001}, "photo": [{}]}}
         )
 
-        self.assertIn("tekstmeldinger", self.client.messages[-1][1])
+        self.assertIn("text messages", self.client.messages[-1][1])
 
     def test_live_progress_is_opt_in_and_removed_after_response(self) -> None:
         root = Path(self.tempdir.name)
@@ -224,20 +224,19 @@ class TestTelegramRuntime(unittest.TestCase):
             progress_interval_seconds=10,
         )
         bridge.process_update(
-            {"update_id": 44, "message": {"chat": {"id": 1001}, "text": "Hei"}}
+            {"update_id": 44, "message": {"chat": {"id": 1001}, "text": "Hello"}}
         )
 
         bridge.process_one_job()
 
-        self.assertIn("Tenker", self.client.messages[0][1])
+        self.assertIn("Thinking", self.client.messages[0][1])
         self.assertEqual(self.client.deleted, [(1001, 1)])
-        self.assertIn("Svar", self.client.messages[-1][1])
+        self.assertIn("Answer", self.client.messages[-1][1])
 
     def test_inline_visualization_is_sent_and_cleaned(self) -> None:
         root = Path(self.tempdir.name)
         renderer = VisualizationRenderer(
             MundsenAgentPaths.from_root(root / "Mundsen Agent"),
-            language="nb",
         )
         bridge = TelegramBridge(
             client=self.client,  # type: ignore[arg-type]
@@ -254,7 +253,7 @@ class TestTelegramRuntime(unittest.TestCase):
         bridge.process_one_job()
 
         self.assertEqual(self.client.documents, [(1001, "visualization-1.svg")])
-        self.assertIn("se vedlegg", self.client.messages[-1][1])
+        self.assertIn("see attachment", self.client.messages[-1][1])
         self.assertFalse((renderer.paths.attachments_dir / "job-45").exists())
 
     def test_offset_store_is_private(self) -> None:
@@ -267,19 +266,19 @@ class TestTelegramRuntime(unittest.TestCase):
     def test_router_exception_is_sanitized_and_next_job_can_run(self) -> None:
         self.bridge.router = BrokenRouter()  # type: ignore[assignment]
         self.bridge.process_update(
-            {"message": {"chat": {"id": 1001}, "text": "første"}}
+            {"message": {"chat": {"id": 1001}, "text": "first"}}
         )
 
         self.assertTrue(self.bridge.process_one_job())
-        self.assertIn("teknisk feil", self.client.messages[-1][1])
+        self.assertIn("technical error", self.client.messages[-1][1])
         self.assertNotIn("secret", self.client.messages[-1][1])
 
         self.bridge.router = self.router
         self.bridge.process_update(
-            {"message": {"chat": {"id": 1001}, "text": "fortsett"}}
+            {"message": {"chat": {"id": 1001}, "text": "continue"}}
         )
         self.assertTrue(self.bridge.process_one_job())
-        self.assertEqual(self.router.calls[-1][0], "fortsett")
+        self.assertEqual(self.router.calls[-1][0], "continue")
 
     def test_opening_is_acknowledged_only_after_successful_send(self) -> None:
         delivered: list[bool] = []
@@ -290,7 +289,7 @@ class TestTelegramRuntime(unittest.TestCase):
             offset_store=self.bridge.offset_store,
             audit=self.bridge.audit,
             opening_message=lambda: AgentResponse(
-                "Hei", "claude", True
+                "Hello", "claude", True
             ),
             opening_delivered=lambda: delivered.append(True),
         )
@@ -305,7 +304,7 @@ class TestTelegramRuntime(unittest.TestCase):
             offset_store=self.bridge.offset_store,
             audit=self.bridge.audit,
             opening_message=lambda: AgentResponse(
-                "Hei", "claude", True
+                "Hello", "claude", True
             ),
             opening_delivered=lambda: delivered.append(False),
         )
@@ -326,7 +325,7 @@ class TestTelegramRuntime(unittest.TestCase):
         first.process_update(
             {
                 "update_id": 42,
-                "message": {"chat": {"id": 1001}, "text": "Hei"},
+                "message": {"chat": {"id": 1001}, "text": "Hello"},
             }
         )
         self.assertIsNotNone(store.get(42))
@@ -341,13 +340,13 @@ class TestTelegramRuntime(unittest.TestCase):
             job_store=store,
         )
         self.assertTrue(restarted.process_one_job())
-        self.assertEqual(restarted_router.calls[0][0], "Hei")
+        self.assertEqual(restarted_router.calls[0][0], "Hello")
         self.assertIsNone(store.get(42))
 
     def test_persisted_owner_message_preempts_opening_after_restart(self) -> None:
         root = Path(self.tempdir.name)
         store = PersistentJobStore(root / "state" / "queue")
-        store.put_if_absent(MessageJob(42, 1001, "Hei"))
+        store.put_if_absent(MessageJob(42, 1001, "Hello"))
         opening_calls: list[bool] = []
         restarted = TelegramBridge(
             client=self.client,  # type: ignore[arg-type]
@@ -357,7 +356,7 @@ class TestTelegramRuntime(unittest.TestCase):
             audit=self.bridge.audit,
             job_store=store,
             opening_message=lambda: opening_calls.append(True)
-            or AgentResponse("Uoppfordret", "claude", True),
+            or AgentResponse("Unprompted", "claude", True),
         )
         restarted.stop_event.set()
 
@@ -381,7 +380,7 @@ class TestTelegramRuntime(unittest.TestCase):
         failed.process_update(
             {
                 "update_id": 43,
-                "message": {"chat": {"id": 1001}, "text": "Hei"},
+                "message": {"chat": {"id": 1001}, "text": "Hello"},
             }
         )
         self.assertTrue(failed.process_one_job())
@@ -431,7 +430,7 @@ class TestTelegramRuntime(unittest.TestCase):
         failed.process_update(
             {
                 "update_id": 44,
-                "message": {"chat": {"id": 1001}, "text": "Langt svar"},
+                "message": {"chat": {"id": 1001}, "text": "Long answer"},
             }
         )
         failed.process_one_job()
@@ -461,12 +460,39 @@ class TestTelegramRuntime(unittest.TestCase):
             offset_store=self.bridge.offset_store,
             audit=self.bridge.audit,
             scheduled_notifications=lambda: [
-                FakeNotification("reminder:1:due", "Påminnelse")
+                FakeNotification("reminder:1:due", "Reminder")
             ],
             scheduled_delivered=delivered.append,
         )
         bridge._send_scheduled_notifications()
         self.assertEqual(delivered, ["reminder:1:due"])
+
+    def test_held_notification_is_offered_again_and_not_lost(self) -> None:
+        delivered: list[str] = []
+        held = {"reminder:1:due"}
+        bridge = TelegramBridge(
+            client=self.client,
+            router=self.router,
+            allowed_chat_id=1001,
+            offset_store=self.bridge.offset_store,
+            audit=self.bridge.audit,
+            scheduled_notifications=lambda: [
+                notification
+                for notification in (
+                    FakeNotification("reminder:1:due", "Reminder"),
+                    FakeNotification("smart-home:urgent:1", "Leak"),
+                )
+                if notification.key not in delivered
+            ],
+            scheduled_delivered=delivered.append,
+            hold_notification=lambda key: key in held,
+        )
+        bridge._send_scheduled_notifications()
+        self.assertEqual(delivered, ["smart-home:urgent:1"])
+
+        held.clear()
+        bridge._send_scheduled_notifications()
+        self.assertEqual(delivered, ["smart-home:urgent:1", "reminder:1:due"])
 
 
 if __name__ == "__main__":

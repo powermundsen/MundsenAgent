@@ -10,6 +10,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from mundsen_agent.skill_scan import scan_skill
 from mundsen_agent.paths import MundsenAgentPaths, ensure_private_directories
 
 _SKILL_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
@@ -42,6 +43,14 @@ def _skill_sources(paths: MundsenAgentPaths) -> dict[str, Path]:
             if not candidate.is_dir() or candidate.is_symlink():
                 continue
             name = candidate.name
+            # The owner's folder can be written by the agent, so one bad entry
+            # there is left out instead of stopping the whole assistant.
+            personal = root == paths.instance_dir / "skills"
+            if personal and (
+                name in found
+                or any(not f.startswith("frontmatter") for f in scan_skill(candidate)[0])
+            ):
+                continue
             if not _SKILL_NAME_RE.fullmatch(name):
                 raise SkillError("skill directory has an invalid name")
             entrypoint = candidate / "SKILL.md"

@@ -13,22 +13,33 @@ failing test, not an edit hidden inside one adapter's argument list.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable
+from pathlib import Path
 
-# Tools that can only read or write inside the instance directory the agent
-# already runs in. None of them can reach another person, service, or account.
+# Tools that work on local files. None of them can reach another person,
+# service, or account. ``claude_settings`` keeps them inside the instance.
+# ``Skill`` only loads instructions, because the same settings stop a skill
+# from running shell commands while it loads.
 LOCAL_ONLY_CLAUDE_TOOLS = frozenset(
     {
         "Edit",
         "Glob",
         "Grep",
         "Read",
+        "Skill",
         "Write",
     }
 )
 
-# The exact set the runtime grants today, in the order passed to the CLI.
-CLAUDE_ALLOWED_TOOLS: tuple[str, ...] = ("Read", "Edit", "Write", "Glob", "Grep")
+# The exact set that exists in a Claude session, in the order passed to the CLI.
+CLAUDE_TOOLS: tuple[str, ...] = ("Read", "Edit", "Write", "Glob", "Grep", "Skill")
+
+# Tools approved without a path check. File tools are left out on purpose:
+# ``acceptEdits`` already covers the working directory, while approving "Read"
+# or "Write" by name would approve every file the operating-system user can
+# reach, including the bot token.
+CLAUDE_PREAPPROVED_TOOLS = frozenset({"Skill"})
 
 # Codex sandboxes that keep the agent inside its own workspace without
 # network access. "danger-full-access" is deliberately absent.
@@ -40,8 +51,8 @@ class CapabilityError(RuntimeError):
     """Raised when an agent would be granted an unconfirmed external capability."""
 
 
-def claude_allowed_tools(tools: Iterable[str] = CLAUDE_ALLOWED_TOOLS) -> str:
-    """Return the validated --allowedTools value for the Claude adapter."""
+def claude_available_tools(tools: Iterable[str] = CLAUDE_TOOLS) -> str:
+    """Return the validated --tools value for the Claude adapter."""
 
     selected = tuple(tools)
     if not selected:
@@ -57,6 +68,54 @@ def claude_allowed_tools(tools: Iterable[str] = CLAUDE_ALLOWED_TOOLS) -> str:
     if len(set(selected)) != len(selected):
         raise CapabilityError("tool names must be unique")
     return ",".join(selected)
+
+
+def claude_boundary_arguments(
+    tools: Iterable[str],
+    *,
+    readable_directory: Path,
+) -> list[str]:
+    """Return the CLI arguments that define what a Claude session can do.
+
+    ``--tools`` decides which tools exist. ``--allowedTools`` only skips the
+    permission prompt and never removes a tool, so it is not a boundary.
+    """
+
+    selected = tuple(tools)
+    arguments = [
+        "--tools",
+        claude_available_tools(selected),
+        "--strict-mcp-config",
+        "--settings",
+        claude_settings(readable_directory),
+    ]
+    preapproved = [tool for tool in selected if tool in CLAUDE_PREAPPROVED_TOOLS]
+    if preapproved:
+        arguments.extend(("--allowedTools", ",".join(preapproved)))
+    return arguments
+
+
+def claude_settings(readable_directory: Path) -> str:
+    """Return session settings: no hooks, no skill shell, one extra read path.
+
+    ``readable_directory`` holds temporary Telegram attachments, which live
+    outside the instance.
+    """
+
+    settings: dict[str, object] = {
+        "disableAllHooks": True,
+        "disableSkillShellExecution": True,
+    }
+    # The CLI checks both the path the agent asks for and where it leads, so a
+    # root reached through a symlink needs both spellings.
+    targets = dict.fromkeys((str(readable_directory), str(readable_directory.resolve())))
+    # A path with pattern characters could match more than intended. Without
+    # the rule the attachments stay unreadable, which is the safe outcome.
+    if not any(set(target) & set("*?[]{}()!\\") for target in targets):
+        settings["permissions"] = {
+            "allow": [f"Read(/{target}/**)" for target in targets]
+        }
+    return json.dumps(settings, sort_keys=True, separators=(",", ":"))
 
 
 def codex_sandbox(sandbox: str = CODEX_SANDBOX) -> str:

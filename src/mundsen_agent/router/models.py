@@ -10,6 +10,8 @@ class RouterMode(str, Enum):
     AUTO = "auto"
     CLAUDE = "claude"
     CODEX = "codex"
+    GROK = "grok"
+    LOCAL = "local"
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,3 +37,5 @@ class RouterState:
     claude_model: str = ""
     codex_model: str = ""
     codex_reasoning_effort: str = ""
+    grok_session_id: str = ""
+    claude_effort: str = ""
