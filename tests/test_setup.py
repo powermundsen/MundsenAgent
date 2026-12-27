@@ -21,6 +21,7 @@ from mundsen_agent.setup import (
 class FakeTelegramClient:
     def __init__(self, batches: list[list[dict[str, object]]]) -> None:
         self.batches = batches
+        self.offsets: list[int] = []
 
     def get_updates(
         self,
@@ -28,7 +29,8 @@ class FakeTelegramClient:
         offset: int,
         long_poll_seconds: int,
     ) -> list[dict[str, object]]:
-        return self.batches.pop(0)
+        self.offsets.append(offset)
+        return self.batches.pop(0) if self.batches else []
 
 
 class TestSetup(unittest.TestCase):
@@ -121,6 +123,8 @@ class TestSetup(unittest.TestCase):
         self.assertEqual(chat_id, 1001)
         self.assertEqual(len(prompts), 1)
         self.assertIn("/start pair1234", prompts[0])
+        # Confirmed to Telegram, so the bridge never sees the pairing message.
+        self.assertEqual(client.offsets[-1], 6)
 
     def test_multiple_private_chats_are_rejected(self) -> None:
         client = FakeTelegramClient(

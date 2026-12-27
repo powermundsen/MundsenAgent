@@ -401,7 +401,12 @@ class Automations:
                 continue
             if state != jobs.STATE_DONE:
                 answer = f"The job “{job['name']}” failed. Try /check."
-            urgent = "urgent" if meta.get("kind") == "bg" else "run"
+            # The owner asked for this answer, or chose this time for it, so
+            # quiet hours do not hold it back. A failure can wait.
+            asked = meta.get("kind") == "bg" or (
+                state == jobs.STATE_DONE and bool(meta.get("notepad"))
+            )
+            urgent = "urgent" if asked else "run"
             notices.append(JobNotification(f"job:{urgent}:{job['id']}", answer))
         return notices
 

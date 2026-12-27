@@ -31,11 +31,13 @@ ignore. The history scan goes through all reachable blobs. Both block known
 private identifiers, credential patterns, private network addresses and absolute
 user paths. An automated scan must be followed by manual review.
 
+Every merge to `main` that changes the installed files needs a new version
+number. Installations made from source cannot be updated without one.
+
 ## Publishing
 
 1. Update the version in `src/mundsen_agent/__init__.py`, `pyproject.toml` and
-   the defaults in `installer/install.sh` and `installer/build-release.sh`, and
-   update the changelog.
+   `MUNDSEN_BUNDLE_VERSION` in `installer/install.sh`, and update the changelog.
 2. Build locally with `installer/build-release.sh <version> dist`.
 3. Verify `release-manifest.json`, `SHA256SUMS` and the installer package
    checksum.

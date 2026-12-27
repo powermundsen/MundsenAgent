@@ -77,7 +77,7 @@ def _default_language() -> str:
     return short if len(short) >= 2 and short.isalpha() else "en"
 
 
-def _default_timezone() -> str:
+def default_timezone() -> str:
     configured = os.environ.get("TZ", "").strip()
     candidates = [configured] if configured else []
     timezone_file = Path("/etc/timezone")
@@ -238,6 +238,12 @@ def detect_private_chat_id(
             if chat_id:
                 candidates.add(chat_id)
         if len(candidates) == 1:
+            try:
+                # Tell Telegram the message is handled, or the bridge would
+                # answer the pairing code as the first chat message.
+                client.get_updates(offset=offset, long_poll_seconds=0)
+            except TelegramError:
+                pass
             return candidates.pop()
         if len(candidates) > 1:
             raise ValueError("more than one private chat contacted the bot")
@@ -345,7 +351,7 @@ def interactive_setup(
         create_instance(paths, settings)
     else:
         default_language = _default_language()
-        default_timezone = _default_timezone()
+        default_timezone = default_timezone()
         name = input_fn("Assistant name [Mundsen Agent]: ").strip() or "Mundsen Agent"
         language = (
             input_fn(

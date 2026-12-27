@@ -28,10 +28,12 @@ def ask(
     validate: Callable[[dict[str, str]], str],
     opener: Callable[[str], None] = open_in_browser,
     timeout_seconds: int = 540,
+    finish: Callable[[], tuple[str, str]] | None = None,
 ) -> None:
     """Serve ``fields`` (name, label, secret) until ``validate`` returns "".
 
     ``validate`` saves the values and returns an error text to show, or "".
+    ``finish`` returns a text and an https link for the closing page.
     """
 
     token = secrets.token_urlsafe(16)
@@ -44,8 +46,12 @@ def ask(
             'autocomplete="off"></label></p>'
             for name, label, secret in fields
         )
+        closing = "<p>Done. You can close this page.</p>"
+        if done and finish is not None:
+            text, link = (html.escape(value) for value in finish())
+            closing = f'<p>{text}</p><p><a href="{link}">{link}</a></p>'
         body = (
-            "<p>Done. You can close this page.</p>"
+            closing
             if done
             else f"<p>{html.escape(intro)}</p><p><b>{html.escape(message)}</b></p>"
             f'<form method="post">{inputs}<button>Save</button></form>'

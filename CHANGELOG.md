@@ -9,6 +9,36 @@ breaking changes. `release-manifest.json` is the machine-readable contract.
 
 ## [Unreleased]
 
+## [0.4.0]
+
+### Added
+
+- `telegram-connect --replace` for a new token or another bot.
+- `uninstall --yes` for removal without a keyboard.
+- `docs/upgrading.md` describes how to update an installation made from source,
+  and `BUILD.md` how to update, pause and remove the assistant.
+
+### Changed
+
+- The Telegram page shows the `/start` code and a link to the bot, and accepts
+  BotFather's whole message.
+- `init-instance` uses the computer's time zone instead of Europe/Oslo.
+- The installation continues when one of the two agent CLIs cannot be
+  downloaded, and `health` accepts one installed agent.
+- Scheduled jobs with a chosen time are delivered at that time, also in quiet
+  hours. Reminders, nightly work and failures still wait.
+
+### Fixed
+
+- The pairing code is no longer answered as the first chat message, which gave
+  two greetings.
+- Telegram's Start button opens the first conversation.
+- An installation interrupted while files were copied can be run again.
+- Running the installer over another active version no longer leaves a copy that
+  blocks the real upgrade.
+
+## [0.3.0]
+
 ### Security
 
 - The Claude session now contains only `Read`, `Edit`, `Write`, `Glob`, `Grep`

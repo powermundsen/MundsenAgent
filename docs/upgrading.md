@@ -46,6 +46,24 @@ A release you already have on disk is installed with
 `mundsen-agent upgrade <path to release-manifest.json>`, and you go back with
 `mundsen-agent rollback [version]`.
 
+## Update from source
+
+Until the first GitHub Release is published, `update check` has nothing to find.
+An installation made from a clone is updated from the same clone. `SRC` is the
+source folder and `APP` the private folder:
+
+```sh
+git -C "$SRC" pull --ff-only
+bash "$SRC/installer/build-release.sh"
+"$APP/bin/mundsen-agent" upgrade "$SRC/dist/release-manifest.json"
+```
+
+If the source was fetched without `git`, delete the source folder and fetch it
+again as in [BUILD.md](../BUILD.md), step 1. The last command asks for approval
+(`--yes` when it is already given), and uses the same health check, backup and
+automatic rollback as a published release. If it says that the version does not
+match the verified archive, there is no new version yet.
+
 ## Release manifest
 
 `release-manifest.json` looks like this:
@@ -83,8 +101,8 @@ The local updater:
    change.
 5. Backs up `instance.yaml`, the runtime configuration and the hash overview.
 6. Verifies the local manifest, archive checksum and schema compatibility.
-7. Rejects the release if it declares a migration. 0.3.0 has no migration
-   engine.
+7. Rejects the release if it declares a migration. There is no migration engine
+   yet.
 8. Installs into `<Mundsen Agent>/releases/<version>` and stores a private file
    integrity manifest.
 9. Switches `<Mundsen Agent>/current` atomically and restarts the service when it
@@ -94,7 +112,7 @@ The local updater:
 On failure before the atomic switch, the old release stays active. On failure
 after the switch, the previous release is activated and health-checked
 automatically. The backup is kept for manual inspection. Because migrations are
-rejected, 0.3.0 can never partially change personal data as part of an upgrade.
+rejected, an upgrade can never partially change personal data.
 
 ## Declined or postponed upgrade
 

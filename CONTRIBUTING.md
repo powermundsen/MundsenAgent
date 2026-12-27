@@ -19,7 +19,7 @@ A change is not done until it has:
 
 - tests that run with a temporary home, config, state, and cache
 - updated relevant documentation
-- an entry in `CHANGELOG.md`
+- an entry in `CHANGELOG.md`, and a new version number if installed files change
 - an updated example configuration for configuration changes
 - a migration note for schema or compatibility changes
 - an assessment of `PRIVACY.md` and `SECURITY.md`

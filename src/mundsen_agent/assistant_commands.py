@@ -25,6 +25,7 @@ from mundsen_agent.paths import MundsenAgentPaths, ensure_private_directories
 from mundsen_agent.setup import (
     configure_telegram,
     create_instance,
+    default_timezone,
     detect_private_chat_id,
     set_runtime_value,
 )
@@ -54,7 +55,7 @@ def add_parsers(subparsers: argparse._SubParsersAction) -> None:
     create = subparsers.add_parser("init-instance", help="create the personal files without prompts")
     create.add_argument("--name", default="Mundsen")
     create.add_argument("--language", default="en")
-    create.add_argument("--timezone", default="Europe/Oslo")
+    create.add_argument("--timezone", default="", help="empty for this computer's")
     create.add_argument("--tone", default="natural and concise")
     create.add_argument("--technical-level", default="general")
     create.add_argument("--quiet-hours", default="22-08")
@@ -66,7 +67,12 @@ def add_parsers(subparsers: argparse._SubParsersAction) -> None:
     create.add_argument("--weekly-summary", default="", help="HH:MM on Sundays")
     create.add_argument("--self-improve", default="", help="HH:MM, empty for none")
 
-    subparsers.add_parser("telegram-connect", help="connect a bot through a local web form")
+    telegram = subparsers.add_parser(
+        "telegram-connect", help="connect a bot through a local web form"
+    )
+    telegram.add_argument(
+        "--replace", action="store_true", help="use a new token or another bot"
+    )
     connect = subparsers.add_parser("connect", help="connect calendar or e-mail")
     connect.add_argument("what", choices=tuple(CONNECTORS))
     backup = subparsers.add_parser("backup", help="back up or restore the instance")
@@ -84,7 +90,7 @@ def init_instance(paths: MundsenAgentPaths, args: argparse.Namespace) -> int:
         print("The instance already exists. Nothing was changed.")
         return 0
     settings = InstanceSettings(
-        1, args.name, args.language, args.timezone, args.tone,
+        1, args.name, args.language, args.timezone or default_timezone(), args.tone,
         args.technical_level, "auto",
     )
     choices = {
@@ -105,32 +111,55 @@ def init_instance(paths: MundsenAgentPaths, args: argparse.Namespace) -> int:
     if lines:
         with (paths.instance_dir / "schedule.md").open("a", encoding="utf-8") as handle:
             handle.write("\n".join(lines) + "\n")
-    print(f"Created {paths.instance_dir}")
+    print(f"Created {paths.instance_dir} ({settings.language}, {settings.timezone})")
     return 0
 
 
-def telegram_connect(paths: MundsenAgentPaths) -> int:
-    if paths.secrets_file.exists():
-        print("Telegram is already connected.")
+def telegram_connect(paths: MundsenAgentPaths, *, replace: bool = False) -> int:
+    if paths.secrets_file.exists() and not replace:
+        print("Telegram is already connected. Use --replace for a new token or bot.")
         return 0
     found: dict[str, str] = {}
+    code = secrets.token_hex(4)
 
     def check(values: dict[str, str]) -> str:
+        # People often paste BotFather's whole message, not only the token.
+        token = re.search(r"\d{6,12}:[A-Za-z0-9_-]{20,}", values["token"])
+        if token is None:
+            return (
+                "That does not look like a token. It is one line from BotFather with "
+                "digits, a colon and many letters."
+            )
         try:
-            TelegramClient(values["token"]).get_me()
-        except (ValueError, TelegramError):
-            return "Telegram did not accept the token. Copy the whole line from BotFather."
-        found["token"] = values["token"]
+            bot = TelegramClient(token[0]).get_me()
+        except TelegramError as exc:
+            if exc.http_status in {401, 404}:
+                return "Telegram did not accept the token. Copy it from BotFather once more."
+            return "Could not reach Telegram. Check the internet connection and try again."
+        name = str(bot.get("username") or "")
+        found["bot"] = name if re.fullmatch(r"[A-Za-z0-9_]{3,64}", name) else ""
+        found["token"] = token[0]
         return ""
+
+    def next_step() -> tuple[str, str]:
+        link = f"https://t.me/{found['bot']}?start={code}" if found["bot"] else "https://t.me"
+        bot = f"@{found['bot']}" if found["bot"] else "your new bot"
+        return (
+            f"Almost done. Open {bot} in Telegram and send it this message: "
+            f"/start {code} (or open the link below on a device with Telegram and "
+            "press Start). Then you can close this page.",
+            link,
+        )
 
     local_form.ask(
         "Connect Telegram",
         "Open @BotFather in Telegram, send /newbot, answer its questions and paste the token here.",
         (("token", "Bot token", True),),
         validate=check,
+        finish=next_step,
     )
-    code = secrets.token_hex(4)
-    print(f"Now send this message to your bot in Telegram: /start {code}", flush=True)
+    bot = f"@{found['bot']}" if found["bot"] else "your bot"
+    print(f"Now send this message to {bot} in Telegram: /start {code}", flush=True)
     client = TelegramClient(found["token"])
     deadline = time.monotonic() + 600
 
@@ -141,8 +170,10 @@ def telegram_connect(paths: MundsenAgentPaths) -> int:
         return ""
 
     chat_id = detect_private_chat_id(client, pairing_code=code, attempts=400, wait_for_user=wait)
-    configure_telegram(paths, token=found["token"], chat_id=chat_id)
+    configure_telegram(paths, token=found["token"], chat_id=chat_id, overwrite=replace)
     print("Telegram is connected.")
+    if replace:
+        print("Restart the service to start using it.")
     return 0
 
 
