@@ -78,7 +78,12 @@ def _paths(raw: str | None) -> MundsenAgentPaths:
 
 def _confirm(prompt: str, *, default: bool = False) -> bool:
     suffix = " [Y/n]: " if default else " [y/N]: "
-    answer = input(prompt + suffix).strip().lower()
+    try:
+        answer = input(prompt + suffix).strip().lower()
+    except EOFError:
+        raise ValueError(
+            "this needs a yes or no from a person; add --yes when they have agreed"
+        ) from None
     if not answer:
         return default
     return answer in {"y", "yes", "j", "ja"}
@@ -602,7 +607,7 @@ def _cmd_uninstall(paths: MundsenAgentPaths, args: argparse.Namespace) -> int:
     if not args.purge_runtime:
         print("Service removed. Personal files and local runtime remain.")
         return 0
-    if not _confirm(
+    if not args.yes and not _confirm(
         "Remove releases, provider binaries, tools, cache, and launch wrapper?"
     ):
         print("Runtime removal cancelled. Service remains removed.")
@@ -718,6 +723,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     uninstall = subparsers.add_parser("uninstall", help="remove the service")
     uninstall.add_argument("--purge-runtime", action="store_true")
+    uninstall.add_argument("--yes", action="store_true")
     subparsers.add_parser("version", help="show installed and active versions")
 
     onboarding = subparsers.add_parser(
@@ -742,7 +748,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "init-instance":
             return assistant_commands.init_instance(paths, args)
         if args.command == "telegram-connect":
-            return assistant_commands.telegram_connect(paths)
+            return assistant_commands.telegram_connect(paths, replace=args.replace)
         if args.command == "connect":
             return assistant_commands.connect(paths, args.what)
         if args.command == "backup":

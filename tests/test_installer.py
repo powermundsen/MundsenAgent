@@ -8,6 +8,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from mundsen_agent import __version__
+
 
 class TestInstaller(unittest.TestCase):
     def test_source_installer_creates_single_directory_runtime(self) -> None:
@@ -37,7 +39,7 @@ class TestInstaller(unittest.TestCase):
             )
 
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual((root / "current").resolve().name, "0.3.0")
+            self.assertEqual((root / "current").resolve().name, __version__)
             self.assertEqual(
                 (root / ".mundsen-agent-root").read_text(encoding="utf-8"),
                 "mundsen-agent-runtime-root\n",
@@ -52,7 +54,7 @@ class TestInstaller(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(version.returncode, 0, version.stderr)
-            self.assertIn("active=0.3.0", version.stdout)
+            self.assertIn(f"active={__version__}", version.stdout)
             for child in root.iterdir():
                 self.assertTrue(child == root / "current" or child.is_relative_to(root))
 
@@ -72,7 +74,7 @@ class TestInstaller(unittest.TestCase):
             )
             self.assertEqual(repeated.returncode, 0, repeated.stderr)
 
-            protected_release = root / "releases" / "0.3.0" / "README.md"
+            protected_release = root / "releases" / __version__ / "README.md"
             protected_release.write_text("tampered\n", encoding="utf-8")
             tampered = subprocess.run(
                 [
@@ -148,7 +150,7 @@ class TestInstaller(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(first.returncode, 0, first.stderr)
-            installed = root / "releases" / "0.3.0" / "README.md"
+            installed = root / "releases" / __version__ / "README.md"
             original = installed.read_text(encoding="utf-8")
 
             # Same version number, different content: the old build must not
@@ -341,6 +343,75 @@ class TestInstaller(unittest.TestCase):
 
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("must be a symlink", result.stderr)
+
+    def _install(self, root: Path, **extra: str) -> subprocess.CompletedProcess[str]:
+        repo = Path(__file__).resolve().parents[1]
+        return subprocess.run(
+            ["bash", str(repo / "installer" / "install.sh"), str(root), "--no-setup"],
+            env={**os.environ, "MUNDSEN_TEST_PYTHON": sys.executable, **extra},
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+
+    def test_interrupted_installation_can_be_run_again(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "runtime"
+            skip = {"MUNDSEN_SKIP_PROVIDER_INSTALL": "1"}
+            self.assertEqual(self._install(root, **skip).returncode, 0)
+            # As it looks when the computer stops halfway through the copy.
+            (root / "current").unlink()
+            release = root / "releases" / __version__
+            (release / ".mundsen-agent-release.json").unlink()
+            (release / "README.md").unlink()
+            (root / "cache" / "install.left-behind").mkdir()
+
+            again = self._install(root, **skip)
+
+            self.assertEqual(again.returncode, 0, again.stderr)
+            self.assertTrue((root / "current" / "README.md").is_file())
+            self.assertEqual(list((root / "cache").glob("install.*")), [])
+
+    def test_another_active_version_is_left_ready_for_upgrade(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "runtime"
+            skip = {"MUNDSEN_SKIP_PROVIDER_INSTALL": "1"}
+            self.assertEqual(self._install(root, **skip).returncode, 0)
+            (root / "releases" / __version__).rename(root / "releases" / "0.2.9")
+            (root / "current").unlink()
+            (root / "current").symlink_to(root / "releases" / "0.2.9")
+
+            result = self._install(root, **skip)
+
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("docs/upgrading.md", result.stderr)
+            # A half-installed copy here would block the real upgrade.
+            self.assertFalse((root / "releases" / __version__).exists())
+
+    def test_one_provider_is_enough(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            fake_bin = Path(temp) / "bin"
+            fake_bin.mkdir()
+            curl = fake_bin / "curl"
+            path = f"{fake_bin}{os.pathsep}{os.environ['PATH']}"
+            curl.write_text("#!/bin/sh\nexit 56\n", encoding="utf-8")
+            curl.chmod(0o700)
+            offline = self._install(Path(temp) / "offline", PATH=path)
+            self.assertNotEqual(offline.returncode, 0)
+            self.assertIn("neither Claude Code nor Codex", offline.stderr)
+
+            curl.write_text(
+                "#!/bin/sh\ncase \"$*\" in *claude.ai*) echo 'mkdir -p "
+                "\"$HOME/.local/bin\"; printf x > \"$HOME/.local/bin/claude\"; "
+                "chmod 700 \"$HOME/.local/bin/claude\"' ;; *) exit 56 ;; esac\n",
+                encoding="utf-8",
+            )
+            result = self._install(Path(temp) / "one", PATH=path)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("is installed in", result.stdout)
+            self.assertIn("Codex CLI could not be installed", result.stderr)
 
     def test_provider_installers_receive_an_empty_allowlisted_environment(
         self,

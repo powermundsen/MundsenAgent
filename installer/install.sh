@@ -2,7 +2,7 @@
 
 set -euo pipefail
 
-MUNDSEN_BUNDLE_VERSION="0.3.0"
+MUNDSEN_BUNDLE_VERSION="0.4.0"
 
 usage() {
     printf '%s\n' \
@@ -124,7 +124,10 @@ case "$available_kib" in
         ;;
 esac
 
-temporary_dir="$(mktemp -d "${TMPDIR:-/tmp}/mundsen-agent-install.XXXXXX")"
+# Below the runtime, so the finished release is moved into place in one step.
+mkdir -p "$selected_root/cache"
+rm -rf "$selected_root"/cache/install.*
+temporary_dir="$(mktemp -d "$selected_root/cache/install.XXXXXX")"
 cleanup() {
     rm -rf "$temporary_dir"
 }
@@ -199,8 +202,23 @@ if [ -L "$release_dir" ]; then
     fail "release directory must not be a symlink"
 fi
 
-stage="$temporary_dir/release"
-rm -rf "$stage"
+current_link="$selected_root/current"
+if [ -e "$current_link" ] || [ -L "$current_link" ]; then
+    [ -L "$current_link" ] || fail "current release path must be a symlink"
+    current_target="$(
+        cd "$current_link" 2>/dev/null && pwd -P
+    )" || fail "current release link is broken"
+    if [ "$current_target" != "$release_dir" ]; then
+        fail "a different Mundsen Agent release is active; to update it, see \"Update from source\" in docs/upgrading.md"
+    fi
+fi
+if [ -d "$release_dir" ] && [ ! -e "$release_dir/.mundsen-agent-release.json" ] && \
+   [ ! -e "$current_link" ] && [ ! -L "$current_link" ]; then
+    printf '%s\n' "Replacing the unfinished copy from an interrupted installation."
+    rm -rf "$release_dir"
+fi
+
+stage="$temporary_dir/release/$MUNDSEN_BUNDLE_VERSION"
 mkdir -p "$stage"
 (
     cd "$source_root"
@@ -223,7 +241,6 @@ mkdir -p "$stage"
 ) | tar -xf - -C "$stage"
 chmod -R u+rwX,go-rwx "$stage"
 
-release_created=0
 if [ -d "$release_dir" ]; then
     env \
         PYTHONPATH="$stage/src" \
@@ -247,20 +264,21 @@ if not payload_matches_release(payload, release):
         "$stage" \
         "$release_dir" || fail "installed release does not match this payload"
 else
+    env \
+        PYTHONPATH="$stage/src" \
+        "$selected_root/tools/bin/python3" \
+        -B \
+        -c '
+import sys
+from mundsen_agent.release import record_installed_release
+
+record_installed_release(sys.argv[1], version=sys.argv[2])
+' \
+        "$stage" \
+        "$MUNDSEN_BUNDLE_VERSION" || fail "the release could not be recorded"
     mv "$stage" "$release_dir"
-    release_created=1
 fi
 
-current_link="$selected_root/current"
-if [ -e "$current_link" ] || [ -L "$current_link" ]; then
-    [ -L "$current_link" ] || fail "current release path must be a symlink"
-    current_target="$(
-        cd "$current_link" 2>/dev/null && pwd -P
-    )" || fail "current release link is broken"
-    if [ "$current_target" != "$release_dir" ]; then
-        fail "a different Mundsen Agent release is active; use mundsen-agent upgrade"
-    fi
-fi
 ln -sfn "$release_dir" "$current_link"
 
 wrapper="$selected_root/bin/mundsen-agent"
@@ -291,25 +309,11 @@ env \
     -c '
 import sys
 from pathlib import Path
-from mundsen_agent.release import (
-    RELEASE_METADATA_NAME,
-    record_installed_release,
-    verify_installed_release,
-)
+from mundsen_agent.release import verify_installed_release
 
-release = Path(sys.argv[1])
-version = sys.argv[2]
-created = sys.argv[3] == "1"
-if created:
-    record_installed_release(release, version=version)
-else:
-    if not (release / RELEASE_METADATA_NAME).exists():
-        raise SystemExit("existing release has no integrity metadata")
-    verify_installed_release(release)
+verify_installed_release(Path(sys.argv[1]))
 ' \
-    "$release_dir" \
-    "$MUNDSEN_BUNDLE_VERSION" \
-    "$release_created"
+    "$release_dir"
 
 if [ "${MUNDSEN_SKIP_PROVIDER_INSTALL:-0}" != "1" ]; then
     provider_home="$selected_root/providers/home"
@@ -332,6 +336,7 @@ if [ "${MUNDSEN_SKIP_PROVIDER_INSTALL:-0}" != "1" ]; then
     claude_bin="$provider_home/.local/bin/claude"
     if [ ! -x "$claude_bin" ]; then
         printf '%s\n' "Installing Claude Code from Anthropic..."
+        # One provider is enough, so a failed download must not end the setup.
         curl -fsSL https://claude.ai/install.sh |
             env -i \
                 HOME="$provider_home" \
@@ -342,7 +347,8 @@ if [ "${MUNDSEN_SKIP_PROVIDER_INSTALL:-0}" != "1" ]; then
                 XDG_CONFIG_HOME="$provider_home/.config" \
                 XDG_DATA_HOME="$provider_home/.local/share" \
                 XDG_STATE_HOME="$provider_home/.local/state" \
-                bash -s stable
+                bash -s stable ||
+            printf '%s\n' "Claude Code could not be installed now." >&2
     fi
     codex_bin="$selected_root/providers/bin/codex"
     if [ ! -x "$codex_bin" ]; then
@@ -360,7 +366,14 @@ if [ "${MUNDSEN_SKIP_PROVIDER_INSTALL:-0}" != "1" ]; then
                 CODEX_HOME="$selected_root/providers/codex" \
                 CODEX_INSTALL_DIR="$selected_root/providers/bin" \
                 CODEX_NON_INTERACTIVE=1 \
-                sh
+                sh ||
+            printf '%s\n' "Codex CLI could not be installed now." >&2
+    fi
+    if [ ! -x "$claude_bin" ] && [ ! -x "$codex_bin" ]; then
+        fail "neither Claude Code nor Codex CLI could be installed; check the internet connection and run this again"
+    fi
+    if [ ! -x "$claude_bin" ] || [ ! -x "$codex_bin" ]; then
+        printf '%s\n' "One of the two agents is missing. Run this again if that is the one you subscribe to."
     fi
 fi
 

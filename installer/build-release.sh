@@ -3,17 +3,18 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
-version="${1:-0.3.0}"
 output_dir="${2:-$repo_root/dist}"
-
-case "$version" in
-    *[!0-9A-Za-z.-]*|"") printf 'Invalid version\n' >&2; exit 1 ;;
-esac
 
 package_version="$(
     sed -n 's/^__version__ = "\([^"]*\)"/\1/p' \
         "$repo_root/src/mundsen_agent/__init__.py"
 )"
+version="${1:-$package_version}"
+
+case "$version" in
+    *[!0-9A-Za-z.-]*|"") printf 'Invalid version\n' >&2; exit 1 ;;
+esac
+
 [ "$package_version" = "$version" ] || {
     printf 'Requested version does not match package version %s\n' \
         "$package_version" >&2

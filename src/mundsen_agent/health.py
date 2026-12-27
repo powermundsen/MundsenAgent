@@ -152,7 +152,7 @@ def run_health_checks(
     checks.append(
         HealthCheck(
             "providers_installed",
-            len(installed) == 2,
+            bool(installed),
             ", ".join(installed) if installed else "none",
         )
     )
@@ -172,8 +172,14 @@ def run_health_checks(
                 TelegramClient(runtime.require("TELEGRAM_BOT_TOKEN")).get_me()
                 telegram_ok = True
                 detail = "reachable"
-            except (TelegramError, ValueError):
-                detail = "unreachable or rejected"
+            except TelegramError as exc:
+                detail = (
+                    "the bot token was rejected; run telegram-connect --replace"
+                    if exc.http_status in {401, 404}
+                    else "unreachable"
+                )
+            except ValueError:
+                detail = "the bot token is malformed; run telegram-connect --replace"
         checks.append(HealthCheck("telegram", telegram_ok, detail))
 
     if service:
