@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -389,6 +390,93 @@ class TestInstaller(unittest.TestCase):
             self.assertIn("docs/upgrading.md", result.stderr)
             # A half-installed copy here would block the real upgrade.
             self.assertFalse((root / "releases" / __version__).exists())
+
+    def test_update_from_source_moves_an_older_installation_and_back(self) -> None:
+        repo = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp).resolve()
+            root = home / "runtime"
+            old = home / "old"
+            shutil.copytree(
+                repo, old, ignore=shutil.ignore_patterns(".git", "__pycache__", "dist")
+            )
+            for name in ("installer/install.sh", "src/mundsen_agent/__init__.py"):
+                path = old / name
+                path.write_text(
+                    path.read_text(encoding="utf-8").replace(__version__, "0.2.9"),
+                    encoding="utf-8",
+                )
+            # One bundled skill disappears in the new version.
+            shutil.copytree(
+                old / "src/mundsen_agent/bundled_skills/writing",
+                old / "src/mundsen_agent/bundled_skills/retired",
+            )
+            environment = {
+                key: value
+                for key, value in os.environ.items()
+                if not key.startswith(("TELEGRAM_", "MUNDSEN_"))
+            }
+            environment.update(
+                HOME=str(home),
+                MUNDSEN_SKIP_PROVIDER_INSTALL="1",
+                MUNDSEN_TEST_PYTHON=sys.executable,
+            )
+
+            def run(*command: str) -> subprocess.CompletedProcess[str]:
+                return subprocess.run(
+                    command, env=environment, stdin=subprocess.DEVNULL,
+                    capture_output=True, text=True, timeout=60, check=False,
+                )
+
+            agent = str(root / "bin" / "mundsen-agent")
+            first = run("bash", str(old / "installer/install.sh"), str(root), "--no-setup")
+            self.assertEqual(first.returncode, 0, first.stderr)
+            self.assertEqual(run(agent, "init-instance").returncode, 0)
+            secrets = root / "config" / "secrets.env"
+            secrets.write_text(
+                "TELEGRAM_BOT_TOKEN=123456789:abcdefghijklmnopqrstuvwxyzABCDE\n"
+                "TELEGRAM_CHAT_ID=1001\n",
+                encoding="utf-8",
+            )
+            secrets.chmod(0o600)
+            claude = root / "providers/home/.local/bin/claude"
+            claude.parent.mkdir(parents=True, exist_ok=True)
+            claude.write_text(
+                "#!/bin/sh\necho '{\"loggedIn\":true,\"authMethod\":\"claude.ai\","
+                "\"subscriptionType\":\"pro\"}'\n",
+                encoding="utf-8",
+            )
+            claude.chmod(0o700)
+            profile = root / "instance/memory/user_profile.md"
+            profile.write_text("likes tea\n", encoding="utf-8")
+            update = ("bash", str(repo / "installer/update.sh"), str(root))
+
+            unanswered = run(*update)
+            self.assertNotEqual(unanswered.returncode, 0)
+            self.assertIn("--yes", unanswered.stderr)
+            self.assertEqual((root / "current").resolve().name, "0.2.9")
+
+            updated = run(*update, "--yes")
+            self.assertEqual(updated.returncode, 0, updated.stderr)
+            self.assertEqual((root / "current").resolve().name, __version__)
+            self.assertEqual(profile.read_text(encoding="utf-8"), "likes tea\n")
+            health = run(agent, "health", "--no-service")
+            self.assertEqual(health.returncode, 0, health.stdout)
+            self.assertIn("already active", run(*update).stdout)
+
+            back = run(agent, "rollback", "--yes")
+            self.assertEqual(back.returncode, 0, back.stderr)
+            self.assertEqual((root / "current").resolve().name, "0.2.9")
+            self.assertEqual(run(agent, "health", "--no-service").returncode, 0)
+
+            # A left-over copy from another build does not block the next try.
+            metadata = root / "releases" / __version__ / ".mundsen-agent-release.json"
+            record = json.loads(metadata.read_text(encoding="utf-8"))
+            record["archive_sha256"] = "another-build"
+            metadata.write_text(json.dumps(record), encoding="utf-8")
+            again = run(*update, "--yes")
+            self.assertEqual(again.returncode, 0, again.stderr)
+            self.assertEqual((root / "current").resolve().name, __version__)
 
     def test_one_provider_is_enough(self) -> None:
         with tempfile.TemporaryDirectory() as temp:

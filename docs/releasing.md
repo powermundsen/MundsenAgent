@@ -19,7 +19,7 @@ Before tagging:
 ```sh
 PYTHONPATH=src python3 -m unittest discover -s tests -v
 python3 -m compileall -q src tests installer/privacy-scan.py
-bash -n installer/install.sh installer/build-release.sh
+bash -n installer/install.sh installer/build-release.sh installer/update.sh
 python3 installer/privacy-scan.py
 python3 installer/privacy-scan.py --history
 python3 installer/privacy-scan.py --commits origin/main..HEAD

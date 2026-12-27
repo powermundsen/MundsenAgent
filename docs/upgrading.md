@@ -54,15 +54,14 @@ source folder and `APP` the private folder:
 
 ```sh
 git -C "$SRC" pull --ff-only
-bash "$SRC/installer/build-release.sh"
-"$APP/bin/mundsen-agent" upgrade "$SRC/dist/release-manifest.json"
+bash "$SRC/installer/update.sh" "$APP"
 ```
 
 If the source was fetched without `git`, delete the source folder and fetch it
 again as in [BUILD.md](../BUILD.md), step 1. The last command asks for approval
 (`--yes` when it is already given), and uses the same health check, backup and
-automatic rollback as a published release. If it says that the version does not
-match the verified archive, there is no new version yet.
+automatic rollback as a published release. The new version runs the upgrade.
+Version 0.3.0 cannot upgrade itself, so use this method from there.
 
 ## Release manifest
 

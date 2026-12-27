@@ -15,6 +15,7 @@ breaking changes. `release-manifest.json` is the machine-readable contract.
 
 - `telegram-connect --replace` for a new token or another bot.
 - `uninstall --yes` for removal without a keyboard.
+- `installer/update.sh` updates an installation from source.
 - `docs/upgrading.md` describes how to update an installation made from source,
   and `BUILD.md` how to update, pause and remove the assistant.
 
@@ -33,6 +34,8 @@ breaking changes. `release-manifest.json` is the machine-readable contract.
 - The pairing code is no longer answered as the first chat message, which gave
   two greetings.
 - Telegram's Start button opens the first conversation.
+- Upgrade and rollback no longer fail their own health check because the skill
+  links still name the previous release. The message now says what failed.
 - An installation interrupted while files were copied can be run again.
 - Running the installer over another active version no longer leaves a copy that
   blocks the real upgrade.

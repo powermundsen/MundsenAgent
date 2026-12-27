@@ -52,7 +52,7 @@ from mundsen_agent.release import (
 )
 from mundsen_agent.service import ServiceError, ServiceManager
 from mundsen_agent.setup import interactive_setup, set_runtime_value
-from mundsen_agent.skills import SkillError
+from mundsen_agent.skills import SkillError, sync_skill_discovery
 from mundsen_agent.router.state import RouterStateStore
 from mundsen_agent.updater import (
     DEFAULT_REPOSITORY,
@@ -356,13 +356,20 @@ def _restore_previous_release(
         raise ReleaseError("no previous release is available for recovery")
     try:
         activate_release(paths, previous)
+        sync_skill_discovery(paths)
         if service:
             _restart_if_installed(paths)
         _require_healthy(paths, service=service)
-    except (ReleaseError, ServiceError, OSError, ValueError):
+    except (ReleaseError, ServiceError, SkillError, OSError, ValueError):
         raise ReleaseError(
             "automatic recovery failed; use the preserved backup for manual recovery"
         ) from None
+
+
+def _reason(exc: Exception) -> str:
+    """Our own errors are safe to show; others may name private paths."""
+
+    return f" ({exc})" if isinstance(exc, (ReleaseError, ServiceError, SkillError)) else ""
 
 
 def _cmd_upgrade(paths: MundsenAgentPaths, args: argparse.Namespace) -> int:
@@ -389,19 +396,21 @@ def _cmd_upgrade(paths: MundsenAgentPaths, args: argparse.Namespace) -> int:
     )
     try:
         installed = install_release(paths, args.manifest)
+        # The skill links name a release directory, so they move with it.
+        sync_skill_discovery(paths)
         if service:
             _restart_if_installed(paths)
         _require_healthy(paths, service=service)
         if protected_snapshot(paths) != before:
             raise ReleaseError("protected personal files changed during upgrade")
-    except (ReleaseError, ServiceError, OSError, ValueError):
+    except (ReleaseError, ServiceError, SkillError, OSError, ValueError) as exc:
         _restore_previous_release(
             paths,
             previous=previous,
             service=service,
         )
         raise ReleaseError(
-            "upgrade failed validation; the previous release was restored and "
+            f"upgrade failed validation{_reason(exc)}; the previous release was restored and "
             "the pre-upgrade backup was preserved"
         ) from None
     print(f"Mundsen Agent {installed} is active.")
@@ -424,19 +433,20 @@ def _cmd_rollback(paths: MundsenAgentPaths, args: argparse.Namespace) -> int:
     )
     try:
         version = rollback_release(paths, args.version)
+        sync_skill_discovery(paths)
         if service:
             _restart_if_installed(paths)
         _require_healthy(paths, service=service)
         if protected_snapshot(paths) != before:
             raise ReleaseError("protected personal files changed during rollback")
-    except (ReleaseError, ServiceError, OSError, ValueError):
+    except (ReleaseError, ServiceError, SkillError, OSError, ValueError) as exc:
         _restore_previous_release(
             paths,
             previous=previous,
             service=service,
         )
         raise ReleaseError(
-            "rollback failed validation; the original release was restored and "
+            f"rollback failed validation{_reason(exc)}; the original release was restored and "
             "the pre-rollback backup was preserved"
         ) from None
     print(f"Mundsen Agent {version} is active.")

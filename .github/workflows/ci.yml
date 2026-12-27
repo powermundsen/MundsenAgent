@@ -25,7 +25,7 @@ jobs:
       - name: Validate source and shell
         run: |
           python -m compileall -q src tests installer/privacy-scan.py
-          bash -n installer/install.sh installer/build-release.sh
+          bash -n installer/install.sh installer/build-release.sh installer/update.sh
           git diff --check
       - name: Privacy gate
         run: python installer/privacy-scan.py
