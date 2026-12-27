@@ -14,6 +14,7 @@ breaking changes. `release-manifest.json` is the machine-readable contract.
 ### Added
 
 - `telegram-connect --replace` for a new token or another bot.
+- `auth --check` shows the sign-in status without starting a sign-in.
 - `uninstall --yes` for removal without a keyboard.
 - `installer/update.sh` updates an installation from source.
 - `docs/upgrading.md` describes how to update an installation made from source,
@@ -27,7 +28,7 @@ breaking changes. `release-manifest.json` is the machine-readable contract.
 - The installation continues when one of the two agent CLIs cannot be
   downloaded, and `health` accepts one installed agent.
 - Scheduled jobs with a chosen time are delivered at that time, also in quiet
-  hours. Reminders, nightly work and failures still wait.
+  hours. Reminders, nightly work, late runs and failures still wait.
 
 ### Fixed
 
@@ -36,6 +37,8 @@ breaking changes. `release-manifest.json` is the machine-readable contract.
 - Telegram's Start button opens the first conversation.
 - Upgrade and rollback no longer fail their own health check because the skill
   links still name the previous release. The message now says what failed.
+- A recurring job added after midnight no longer runs at once to catch up on
+  the evening before.
 - An installation interrupted while files were copied can be run again.
 - Running the installer over another active version no longer leaves a copy that
   blocks the real upgrade.

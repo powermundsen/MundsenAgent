@@ -173,6 +173,9 @@ def telegram_connect(paths: MundsenAgentPaths, *, replace: bool = False) -> int:
     configure_telegram(paths, token=found["token"], chat_id=chat_id, overwrite=replace)
     print("Telegram is connected.")
     if replace:
+        # Message numbers belong to one bot. Those of the old one would make
+        # the bridge wait for numbers a new bot never reaches.
+        paths.telegram_offset_file.unlink(missing_ok=True)
         print("Restart the service to start using it.")
     return 0
 

@@ -223,6 +223,8 @@ def _cmd_auth(paths: MundsenAgentPaths, args: argparse.Namespace) -> int:
         if status.authenticated:
             print(f"{provider}: signed in")
             success = True
+        elif args.check:
+            print(f"{provider}: not signed in")
         elif interactive_login(paths, provider):
             print(f"{provider}: signed in")
             success = True
@@ -658,6 +660,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     auth = subparsers.add_parser("auth", help="sign in with a subscription")
     auth.add_argument("provider", choices=("claude", "codex", "all"))
+    auth.add_argument(
+        "--check", action="store_true", help="only show the status, never open a sign-in"
+    )
 
     subparsers.add_parser("run", help="run the bridge in the foreground")
     subparsers.add_parser("service-run", help=argparse.SUPPRESS)

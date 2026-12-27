@@ -20,7 +20,7 @@ You are building for someone who cannot code. Follow these rules:
   example in a chat on the web), say so and help them open Claude Code or Codex
   on the computer the assistant will live on.
 - Never ask for a password, token or key in the conversation. Use the forms
-  below.
+  below, and never print the contents of `APP/config/secrets.env`.
 - Do not ask for an API key, and do not set up anything billed per call.
 - Note your progress in `~/mundsen-build.md` after each step, so you can
   continue after an interruption. Read it first.
@@ -81,7 +81,8 @@ ma init-instance --name "Mundsen" --language en --tone "friendly and brief" \
 
 Leave out `--morning-brief`, `--weekly-summary` or `--self-improve` if they don't
 want it. Acceptance check: the output says `Created` with the right language and
-time zone. To change an answer later, edit `APP/instance/instance.yaml`,
+time zone. In quiet hours the assistant only answers what they write, and
+delivers jobs that have their own time. To change an answer later, edit `APP/instance/instance.yaml`,
 `APP/instance/schedule.md` or `APP/config/runtime.env` for them.
 
 This turns on reading of photos and documents, and search in older notes. With
@@ -103,8 +104,10 @@ open "$HOME/MundsenAgent/sign-in.command"
 
 Replace `claude` with `codex` for ChatGPT, and do both if they have both (then
 the assistant switches engine when one runs out). On Linux they run the file
-themselves. Acceptance check: `ma auth claude` (or `ma auth codex`) answers
-`signed in`.
+themselves. Say beforehand that a plain text window opens, that it is safe, and
+that it must stay open until it says `signed in`. If they closed it, open it
+again. Acceptance check: `ma auth claude --check` (or `codex`) answers
+`signed in`. Without `--check` the command starts a new sign-in.
 
 ### Step 4. Connect Telegram (needs the human)
 
@@ -170,7 +173,9 @@ whether they want it somewhere else (for example in iCloud Drive) and set
 `MUNDSEN_BACKUP_DIR` to a full path. To encrypt it, create a passphrase file
 with random content outside `APP`, set `MUNDSEN_BACKUP_PASSPHRASE_FILE`, and ask
 them to store the content in their password app. Without it the copy cannot be
-opened.
+opened. macOS may block the service from iCloud Drive even when the command works
+for you, so with another location, have them send `/backup` to the bot in step 8
+and check that a new file appears.
 
 ### Step 6. Check
 
