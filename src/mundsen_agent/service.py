@@ -7,6 +7,7 @@ import plistlib
 import subprocess
 import sys
 import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -15,6 +16,7 @@ from mundsen_agent.paths import MundsenAgentPaths, ensure_private_directories
 
 Run = Callable[..., subprocess.CompletedProcess[str]]
 SERVICE_NAME = "ai.mundsenagent.bridge"
+STOP_SECONDS = 40
 
 
 class ServiceError(RuntimeError):
@@ -189,7 +191,7 @@ class ServiceManager:
         )
         if self.kind == "launchd":
             domain = f"gui/{os.getuid()}"
-            self._run(["launchctl", "bootout", domain, str(self.registration_file)])
+            self._bootout()
             result = self._run(
                 ["launchctl", "bootstrap", domain, str(self.registration_file)]
             )
@@ -204,16 +206,21 @@ class ServiceManager:
             raise ServiceError(f"{self.kind} could not start Mundsen Agent")
         return self.status()
 
+    def _bootout(self) -> None:
+        """Unload the agent and wait: launchctl may return before it has ended."""
+
+        domain = f"gui/{os.getuid()}"
+        self._run(["launchctl", "bootout", domain, str(self.registration_file)])
+        target = f"{domain}/{service_name(self.paths)}"
+        for _ in range(STOP_SECONDS * 2):
+            if self._run(["launchctl", "print", target]).returncode != 0:
+                return
+            time.sleep(0.5)
+        raise ServiceError("Mundsen Agent is still stopping. Try again in a minute")
+
     def stop(self) -> None:
         if self.kind == "launchd":
-            self._run(
-                [
-                    "launchctl",
-                    "bootout",
-                    f"gui/{os.getuid()}",
-                    str(self.registration_file),
-                ]
-            )
+            self._bootout()
         else:
             self._run(["systemctl", "--user", "stop", systemd_unit(self.paths)])
 

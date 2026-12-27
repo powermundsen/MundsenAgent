@@ -4,9 +4,11 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from mundsen_agent.paths import MundsenAgentPaths
 from mundsen_agent.service import (
+    ServiceError,
     ServiceManager,
     render_launch_agent,
     render_systemd_service,
@@ -98,6 +100,45 @@ class TestServiceManagement(unittest.TestCase):
 
         self.assertEqual(target.read_text(encoding="utf-8"), "safe")
         self.assertFalse(manager.registration_file.is_symlink())
+
+    def _stopping(self, polls: int) -> ServiceManager:
+        """launchctl answers 36 at once while the process still finishes."""
+
+        left = [polls]
+
+        def runner(
+            command: list[str], **kwargs: object
+        ) -> subprocess.CompletedProcess[str]:
+            code = 0
+            if "bootout" in command:
+                code = 36
+            elif "print" in command:
+                left[0] -= 1
+                code = 0 if left[0] >= 0 else 113
+            elif "bootstrap" in command and left[0] > 0:
+                code = 5
+            return subprocess.CompletedProcess(command, code)
+
+        return ServiceManager(
+            self.paths, platform="darwin", user_home=self.user_home, runner=runner
+        )
+
+    def test_install_and_removal_wait_for_the_old_process(self) -> None:
+        with mock.patch("time.sleep"):
+            manager = self._stopping(3)
+            manager.install()
+            manager = self._stopping(3)
+            manager.uninstall_registration()
+        self.assertFalse(manager.registration_file.exists())
+        self.assertNotEqual(manager.runner(["launchctl", "print"]).returncode, 0)
+
+    def test_removal_stops_when_the_process_never_ends(self) -> None:
+        manager = self._stopping(10**9)
+        manager.registration_file.parent.mkdir(parents=True)
+        manager.registration_file.write_text("")
+        with mock.patch("time.sleep"), self.assertRaises(ServiceError):
+            manager.uninstall_registration()
+        self.assertTrue(manager.registration_file.exists())
 
 
 if __name__ == "__main__":

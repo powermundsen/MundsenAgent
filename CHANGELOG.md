@@ -42,6 +42,8 @@ breaking changes. `release-manifest.json` is the machine-readable contract.
 - An installation interrupted while files were copied can be run again.
 - Running the installer over another active version no longer leaves a copy that
   blocks the real upgrade.
+- Stopping, removing and reinstalling the macOS service waits until the old
+  process has ended. `uninstall` could delete files under a running assistant.
 
 ## [0.3.0]
 
