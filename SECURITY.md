@@ -4,9 +4,8 @@
 
 Mundsen Agent has no supported release yet. Do not use `main` as a production
 runtime. The release workflow first publishes a draft, uploads all files, and
-only then makes the release visible. The workflow checks GitHub's immutable
-release status directly before building. Tag, assets, and attestation are
-therefore locked at publication.
+only then makes the release visible. The workflow then checks that GitHub has
+locked the release, and turns it back into a draft if it has not.
 
 Report security findings privately to the repository administrator through a
 channel you have already established. Do not put secrets, vulnerability

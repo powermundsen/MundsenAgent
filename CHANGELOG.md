@@ -9,6 +9,12 @@ breaking changes. `release-manifest.json` is the machine-readable contract.
 
 ## [Unreleased]
 
+### Fixed
+
+- The release workflow checks immutability on the published release. The earlier
+  check read a repository setting the Actions token has no access to, and always
+  stopped the release.
+
 ## [0.4.0]
 
 ### Added

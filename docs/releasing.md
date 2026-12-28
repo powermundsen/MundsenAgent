@@ -9,8 +9,9 @@ Release. `main` and loose Actions artifacts are never production sources.
 2. Publish only the clean, scanned Mundsen Agent history. Personal source history
    stays in a separate private archive.
 
-The release workflow asks GitHub's repository endpoint directly and fails closed
-if release immutability is not actually enabled.
+The Actions token cannot read that setting. The release workflow therefore reads
+the status of the release right after publishing it. If GitHub does not confirm
+that the release is immutable, the workflow turns it back into a draft and fails.
 
 ## Candidate gate
 
@@ -19,7 +20,7 @@ Before tagging:
 ```sh
 PYTHONPATH=src python3 -m unittest discover -s tests -v
 python3 -m compileall -q src tests installer/privacy-scan.py
-bash -n installer/install.sh installer/build-release.sh installer/update.sh
+bash -n installer/install.sh installer/build-release.sh installer/publish-release.sh installer/update.sh
 python3 installer/privacy-scan.py
 python3 installer/privacy-scan.py --history
 python3 installer/privacy-scan.py --commits origin/main..HEAD
@@ -45,7 +46,8 @@ number. Installations made from source cannot be updated without one.
    in a disposable OS user or VM without access to an existing agent.
 5. Create and push an annotated tag `v<version>`.
 6. Actions creates a draft, uploads all assets and publishes last. GitHub then
-   locks the tag and assets and generates a release attestation.
+   locks the tag and assets and generates a release attestation. The workflow
+   confirms the lock before it succeeds.
 
 A release must not be published if the isolated installation journey, the
 history scan or the immutable-release check is missing.
