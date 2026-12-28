@@ -193,8 +193,8 @@ python3 installer/privacy-scan.py
 ```
 
 The repository is published with one clean history after a full privacy review.
-The release workflow is deliberately blocked until repository release
-immutability is enabled. No personal source history is part of the public
+The release workflow fails and withdraws the release unless GitHub confirms that
+it is immutable. No personal source history is part of the public
 repository.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the privacy gates that apply to all

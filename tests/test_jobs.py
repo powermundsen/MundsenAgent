@@ -55,6 +55,41 @@ def _read_state(state_dir: Path) -> dict:
     return json.loads((state_dir / "jobs.json").read_text(encoding="utf-8"))
 
 
+def _end_jobs(state_dir: str | Path) -> None:
+    """End every job a test started and wait until its processes are gone.
+
+    A job writes to the state directory until its wrapper exits, so the
+    directory cannot be removed safely before that.
+    """
+
+    try:
+        jobs = _read_state(Path(state_dir))["jobs"].values()
+    except (FileNotFoundError, json.JSONDecodeError):
+        return
+    for job in jobs:
+        if job["state"] in (STATE_RUNNING, STATE_DEAD):
+            try:
+                os.killpg(job["pid"], signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+    for job in jobs:
+        if not _wait_for(lambda: _group_gone(job["pid"])):
+            raise AssertionError(f"job {job['id']} is still running")
+
+
+def _group_gone(pid: int) -> bool:
+    try:
+        os.waitpid(pid, os.WNOHANG)
+    except ChildProcessError:
+        pass
+    try:
+        os.killpg(pid, 0)
+    except (ProcessLookupError, PermissionError):
+        # macOS answers PermissionError when only zombies are left.
+        return True
+    return False
+
+
 class ValidationTests(unittest.TestCase):
     def test_valid_names(self) -> None:
         for name in ("build", "nightly run", "a.b_c-d", "X", "9", "a b"):
@@ -82,6 +117,7 @@ class StartTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.state_dir = Path(self._tmp.name) / "state"
+        self.addCleanup(_end_jobs, self.state_dir)
 
     def test_start_registers_id_pid_name_start_state(self) -> None:
         job_id = start_job(
@@ -116,10 +152,6 @@ class StartTests(unittest.TestCase):
         )
         self.assertTrue(
             _wait_for(lambda: "err" in log.read_text(encoding="utf-8"))
-        )
-        # The wrapper still writes the registry; wait before the folder is removed.
-        self.assertTrue(
-            _wait_for(lambda: list_jobs(self.state_dir)[0]["state"] != STATE_RUNNING)
         )
 
     def test_successful_command_records_exit_zero(self) -> None:
@@ -179,6 +211,7 @@ class CheckTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.state_dir = Path(self._tmp.name) / "state"
+        self.addCleanup(_end_jobs, self.state_dir)
 
     def _finish(self, command: list[str], name: str = "j") -> str:
         job_id = start_job(self.state_dir, name, command)
@@ -264,6 +297,7 @@ class StatusTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.state_dir = str(Path(self._tmp.name) / "state")
+        self.addCleanup(_end_jobs, self.state_dir)
 
     def test_status_lists_all_jobs(self) -> None:
         self.assertEqual(main(["--state-dir", self.state_dir, "status"]), EXIT_OK)
@@ -321,6 +355,7 @@ class AckStopTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.state_dir = Path(self._tmp.name) / "state"
+        self.addCleanup(_end_jobs, self.state_dir)
 
     def test_ack_removes_finished_job(self) -> None:
         job_id = start_job(
@@ -376,8 +411,6 @@ class AckStopTests(unittest.TestCase):
             ),
             "child process survived stop",
         )
-        # Give the wrapper time to exit so TemporaryDirectory cleanup works.
-        time.sleep(0.5)
 
     def test_stop_refuses_finished_job(self) -> None:
         job_id = start_job(
@@ -434,6 +467,7 @@ class MainErrorTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.state_dir = str(Path(self._tmp.name) / "state")
+        self.addCleanup(_end_jobs, self.state_dir)
 
     def test_start_without_command_exits_two(self) -> None:
         with self.assertRaises(SystemExit) as ctx:
@@ -476,6 +510,7 @@ class DetachedTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.state_dir = str(Path(self._tmp.name) / "state")
+        self.addCleanup(_end_jobs, self.state_dir)
 
     def test_job_survives_parent_exit(self) -> None:
         script = (
