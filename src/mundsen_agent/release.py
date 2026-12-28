@@ -482,7 +482,23 @@ def install_release(paths: MundsenAgentPaths, manifest_path: str | Path) -> str:
     target = paths.releases_dir / manifest.version
     if target.is_symlink():
         raise ReleaseError("release target must not be a symlink")
-    if not target.exists():
+    replace_inactive = False
+    if target.exists():
+        # A copy left by a failed upgrade must not block the next attempt.
+        # The active release is never replaced.
+        same = (
+            installed_release_metadata(target).get("archive_sha256") == manifest.sha256
+        )
+        active = paths.current_release.exists() and (
+            paths.current_release.resolve() == target.resolve()
+        )
+        if not same and active:
+            raise ReleaseError(
+                "this version is already active with different content; "
+                "a new version number is needed"
+            )
+        replace_inactive = not same
+    if not target.exists() or replace_inactive:
         with tempfile.TemporaryDirectory(
             prefix=".release-", dir=paths.releases_dir
         ) as temp:
@@ -499,13 +515,11 @@ def install_release(paths: MundsenAgentPaths, manifest_path: str | Path) -> str:
                 archive_sha256=manifest.sha256,
             )
             verify_installed_release(staged)
+            if replace_inactive:
+                os.replace(target, Path(temp) / "replaced")
             os.replace(staged, target)
     else:
-        metadata = verify_installed_release(target)
-        if metadata.get("archive_sha256") != manifest.sha256:
-            raise ReleaseError(
-                "existing release version does not match the verified archive"
-            )
+        verify_installed_release(target)
     previous = paths.current_release.resolve() if paths.current_release.exists() else None
     try:
         _atomic_current(paths, target)

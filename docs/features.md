@@ -185,7 +185,8 @@ MUNDSEN_REMINDER_FOLLOWUPS=2
 
 `MUNDSEN_QUIET_HOURS` follows the timezone in `instance.yaml`. Write
 `22:30-07:00` for minutes, or `off`. Notifications wait until quiet hours are
-over and are not lost. Replies to what you just wrote are not held back. A
+over and are not lost. Replies to what you just wrote, background tasks and jobs
+you gave a time in `schedule.md` are not held back. A
 connector can mark a notification as urgent, see [connectors](connectors.md).
 
 `MUNDSEN_REMINDER_FOLLOWUPS` is 0 to 3. Interactive setup uses 0 unless you

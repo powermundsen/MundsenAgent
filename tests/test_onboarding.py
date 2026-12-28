@@ -271,6 +271,18 @@ class TestOnboardingRouter(unittest.TestCase):
         self.assertEqual(response.text, "status output")
         self.assertEqual(inner.prompts[0], "/status")
 
+    def test_telegram_start_button_opens_the_first_conversation(self) -> None:
+        for pressed in ("/start", "/start abcd1234", "/start@friend_test_bot"):
+            inner = FakeInner([_response("Hi, I am Kit.")])
+            router = OnboardingRouter(
+                inner=inner,
+                store=OnboardingStore(self.state_path.with_name(f"{len(pressed)}.json")),
+                settings=_settings(),
+            )
+            router.route(pressed)
+            self.assertIn("chose to start by writing", inner.prompts[0])
+            self.assertNotIn("/start", inner.prompts[0])
+
     def test_max_turns_forces_completion(self) -> None:
         inner = FakeInner([_response("One more answer") for _ in range(3)])
         router = self._router(inner, max_turns=2)

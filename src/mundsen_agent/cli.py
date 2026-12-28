@@ -52,7 +52,7 @@ from mundsen_agent.release import (
 )
 from mundsen_agent.service import ServiceError, ServiceManager
 from mundsen_agent.setup import interactive_setup, set_runtime_value
-from mundsen_agent.skills import SkillError
+from mundsen_agent.skills import SkillError, sync_skill_discovery
 from mundsen_agent.router.state import RouterStateStore
 from mundsen_agent.updater import (
     DEFAULT_REPOSITORY,
@@ -78,7 +78,12 @@ def _paths(raw: str | None) -> MundsenAgentPaths:
 
 def _confirm(prompt: str, *, default: bool = False) -> bool:
     suffix = " [Y/n]: " if default else " [y/N]: "
-    answer = input(prompt + suffix).strip().lower()
+    try:
+        answer = input(prompt + suffix).strip().lower()
+    except EOFError:
+        raise ValueError(
+            "this needs a yes or no from a person; add --yes when they have agreed"
+        ) from None
     if not answer:
         return default
     return answer in {"y", "yes", "j", "ja"}
@@ -218,6 +223,8 @@ def _cmd_auth(paths: MundsenAgentPaths, args: argparse.Namespace) -> int:
         if status.authenticated:
             print(f"{provider}: signed in")
             success = True
+        elif args.check:
+            print(f"{provider}: not signed in")
         elif interactive_login(paths, provider):
             print(f"{provider}: signed in")
             success = True
@@ -351,13 +358,20 @@ def _restore_previous_release(
         raise ReleaseError("no previous release is available for recovery")
     try:
         activate_release(paths, previous)
+        sync_skill_discovery(paths)
         if service:
             _restart_if_installed(paths)
         _require_healthy(paths, service=service)
-    except (ReleaseError, ServiceError, OSError, ValueError):
+    except (ReleaseError, ServiceError, SkillError, OSError, ValueError):
         raise ReleaseError(
             "automatic recovery failed; use the preserved backup for manual recovery"
         ) from None
+
+
+def _reason(exc: Exception) -> str:
+    """Our own errors are safe to show; others may name private paths."""
+
+    return f" ({exc})" if isinstance(exc, (ReleaseError, ServiceError, SkillError)) else ""
 
 
 def _cmd_upgrade(paths: MundsenAgentPaths, args: argparse.Namespace) -> int:
@@ -384,19 +398,21 @@ def _cmd_upgrade(paths: MundsenAgentPaths, args: argparse.Namespace) -> int:
     )
     try:
         installed = install_release(paths, args.manifest)
+        # The skill links name a release directory, so they move with it.
+        sync_skill_discovery(paths)
         if service:
             _restart_if_installed(paths)
         _require_healthy(paths, service=service)
         if protected_snapshot(paths) != before:
             raise ReleaseError("protected personal files changed during upgrade")
-    except (ReleaseError, ServiceError, OSError, ValueError):
+    except (ReleaseError, ServiceError, SkillError, OSError, ValueError) as exc:
         _restore_previous_release(
             paths,
             previous=previous,
             service=service,
         )
         raise ReleaseError(
-            "upgrade failed validation; the previous release was restored and "
+            f"upgrade failed validation{_reason(exc)}; the previous release was restored and "
             "the pre-upgrade backup was preserved"
         ) from None
     print(f"Mundsen Agent {installed} is active.")
@@ -419,19 +435,20 @@ def _cmd_rollback(paths: MundsenAgentPaths, args: argparse.Namespace) -> int:
     )
     try:
         version = rollback_release(paths, args.version)
+        sync_skill_discovery(paths)
         if service:
             _restart_if_installed(paths)
         _require_healthy(paths, service=service)
         if protected_snapshot(paths) != before:
             raise ReleaseError("protected personal files changed during rollback")
-    except (ReleaseError, ServiceError, OSError, ValueError):
+    except (ReleaseError, ServiceError, SkillError, OSError, ValueError) as exc:
         _restore_previous_release(
             paths,
             previous=previous,
             service=service,
         )
         raise ReleaseError(
-            "rollback failed validation; the original release was restored and "
+            f"rollback failed validation{_reason(exc)}; the original release was restored and "
             "the pre-rollback backup was preserved"
         ) from None
     print(f"Mundsen Agent {version} is active.")
@@ -602,7 +619,7 @@ def _cmd_uninstall(paths: MundsenAgentPaths, args: argparse.Namespace) -> int:
     if not args.purge_runtime:
         print("Service removed. Personal files and local runtime remain.")
         return 0
-    if not _confirm(
+    if not args.yes and not _confirm(
         "Remove releases, provider binaries, tools, cache, and launch wrapper?"
     ):
         print("Runtime removal cancelled. Service remains removed.")
@@ -643,6 +660,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     auth = subparsers.add_parser("auth", help="sign in with a subscription")
     auth.add_argument("provider", choices=("claude", "codex", "all"))
+    auth.add_argument(
+        "--check", action="store_true", help="only show the status, never open a sign-in"
+    )
 
     subparsers.add_parser("run", help="run the bridge in the foreground")
     subparsers.add_parser("service-run", help=argparse.SUPPRESS)
@@ -718,6 +738,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     uninstall = subparsers.add_parser("uninstall", help="remove the service")
     uninstall.add_argument("--purge-runtime", action="store_true")
+    uninstall.add_argument("--yes", action="store_true")
     subparsers.add_parser("version", help="show installed and active versions")
 
     onboarding = subparsers.add_parser(
@@ -742,7 +763,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "init-instance":
             return assistant_commands.init_instance(paths, args)
         if args.command == "telegram-connect":
-            return assistant_commands.telegram_connect(paths)
+            return assistant_commands.telegram_connect(paths, replace=args.replace)
         if args.command == "connect":
             return assistant_commands.connect(paths, args.what)
         if args.command == "backup":

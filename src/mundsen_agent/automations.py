@@ -33,6 +33,7 @@ from mundsen_agent.paths import MundsenAgentPaths, ensure_private_directories
 
 SILENT_ANSWER = "NOTHING"
 CATCH_UP = timedelta(hours=6)
+ON_TIME = timedelta(minutes=30)
 MAX_SCHEDULED = 20
 MAX_BACKGROUND = 3
 MAX_SCHEDULED_PER_DAY = 24
@@ -174,7 +175,10 @@ class Automations:
         planned = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
         if key not in data["last_run"]:
             # A newly added line waits for its next time instead of firing now.
-            data["last_run"][key] = now.date().isoformat() if now > planned else ""
+            # Yesterday's time counts as done, or a line added after midnight
+            # would catch up on an evening before it existed.
+            waiting = now.date() if now >= planned else now.date() - timedelta(days=1)
+            data["last_run"][key] = waiting.isoformat()
             return now == planned
         if planned > now:
             planned -= timedelta(days=1)
@@ -196,6 +200,7 @@ class Automations:
         kind: str,
         notepad: str = "",
         self_improve: bool = False,
+        on_time: bool = False,
     ) -> str:
         ensure_private_directories((self.root, self.results, self.prompts))
         token = f"{kind}-{os.urandom(6).hex()}"
@@ -230,7 +235,9 @@ class Automations:
         if self_improve:
             command.append("--commit-self-improve")
         clean = re.sub(r"[^A-Za-z0-9 _.-]+", " ", name).strip(" _.-")[:60] or "job"
-        report = json.dumps({"token": token, "kind": kind, "notepad": notepad})
+        report = json.dumps(
+            {"token": token, "kind": kind, "notepad": notepad, "on_time": on_time}
+        )
         return jobs.start_job(self.root, clean, command, report)
 
     def background(self, instruction: str) -> str:
@@ -297,6 +304,10 @@ class Automations:
         if entry.only_if_changed and not self._changed(entry):
             return
         data["meta"]["runs"] = f"{today}:{runs + 1}"
+        now = self.now()
+        planned = now.replace(hour=entry.hour, minute=entry.minute, second=0, microsecond=0)
+        if planned > now:
+            planned -= timedelta(days=1)
         self.start(
             entry.instruction[:50],
             "This is a scheduled job. There is no conversation before it. "
@@ -304,6 +315,7 @@ class Automations:
             f"\n\n{entry.instruction}",
             kind="run",
             notepad=entry.key,
+            on_time=now - planned <= ON_TIME,
         )
 
     def _changed(self, entry: ScheduleEntry) -> bool:
@@ -401,7 +413,12 @@ class Automations:
                 continue
             if state != jobs.STATE_DONE:
                 answer = f"The job “{job['name']}” failed. Try /check."
-            urgent = "urgent" if meta.get("kind") == "bg" else "run"
+            # The owner asked for this answer, or chose this time for it, so
+            # quiet hours do not hold it back. A late run or a failure can wait.
+            asked = meta.get("kind") == "bg" or (
+                state == jobs.STATE_DONE and bool(meta.get("on_time"))
+            )
+            urgent = "urgent" if asked else "run"
             notices.append(JobNotification(f"job:{urgent}:{job['id']}", answer))
         return notices
 

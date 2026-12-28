@@ -12,6 +12,8 @@ import textwrap
 import unittest
 from pathlib import Path
 
+from mundsen_agent import __version__
+
 
 class TestFreshInstallation(unittest.TestCase):
     def test_bundled_install_routes_one_message_with_subscription_agents(self) -> None:
@@ -23,7 +25,7 @@ class TestFreshInstallation(unittest.TestCase):
                 [
                     "bash",
                     str(repo / "installer" / "build-release.sh"),
-                    "0.3.0",
+                    __version__,
                     str(dist),
                 ],
                 stdout=subprocess.PIPE,
@@ -33,18 +35,18 @@ class TestFreshInstallation(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(build.returncode, 0, build.stderr)
-            archive = dist / "mundsen-agent-0.3.0.tar.gz"
+            archive = dist / f"mundsen-agent-{__version__}.tar.gz"
             manifest = json.loads(
                 (dist / "release-manifest.json").read_text(encoding="utf-8")
             )
-            self.assertEqual(manifest["version"], "0.3.0")
+            self.assertEqual(manifest["version"], __version__)
             self.assertEqual(
                 manifest["files"][0]["sha256"],
                 hashlib.sha256(archive.read_bytes()).hexdigest(),
             )
-            installer = dist / "MundsenAgent-0.3.0-installer.sh"
+            installer = dist / f"MundsenAgent-{__version__}-installer.sh"
             expected_installer_hash = (
-                (dist / "MundsenAgent-0.3.0-installer.sh.sha256")
+                (dist / f"MundsenAgent-{__version__}-installer.sh.sha256")
                 .read_text(encoding="utf-8")
                 .split()[0]
             )
@@ -65,7 +67,7 @@ class TestFreshInstallation(unittest.TestCase):
             self.assertEqual(checksums[installer.name], hashlib.sha256(installer.read_bytes()).hexdigest())
             with tarfile.open(archive, "r:gz") as bundle:
                 names = bundle.getnames()
-                self.assertIn("mundsen-agent-0.3.0/LICENSE", names)
+                self.assertIn(f"mundsen-agent-{__version__}/LICENSE", names)
             self.assertFalse(
                 any(
                     "__pycache__" in name
@@ -88,7 +90,7 @@ class TestFreshInstallation(unittest.TestCase):
             install = subprocess.run(
                 [
                     "bash",
-                    str(dist / "MundsenAgent-0.3.0-installer.sh"),
+                    str(dist / f"MundsenAgent-{__version__}-installer.sh"),
                     str(root),
                     "--no-setup",
                 ],

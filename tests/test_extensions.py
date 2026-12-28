@@ -22,7 +22,9 @@ from mundsen_agent.backup import BackupError, create_backup, restore_backup
 from mundsen_agent.cli import main
 from mundsen_agent.connectors.calendar_ics import agenda
 from mundsen_agent.connectors.mail_imap import read as read_mail
+from mundsen_agent.health import run_health_checks
 from mundsen_agent.paths import MundsenAgentPaths
+from mundsen_agent.quiet_hours import may_interrupt
 from mundsen_agent.router.extra_agents import GrokAdapter, OllamaAdapter
 from mundsen_agent.router.models import AgentResponse, RouterMode
 from mundsen_agent.router.process import CommandResult
@@ -35,6 +37,7 @@ from mundsen_agent.skills import sync_skill_discovery
 
 SOURCE = Path(__file__).resolve().parents[1]
 ZONE = ZoneInfo("Europe/Oslo")
+TOKEN = "123456789:abcdefghijklmnopqrstuvwxyzABCDE"
 
 
 class Fake:
@@ -188,9 +191,11 @@ class Jobs(Base):
         # 7th at 07, 8th after wake-up; the 9th at 20:00 is outside catch-up.
         self.assertEqual(len(started), 2)
 
-    def finished(self, auto: Automations, answer: str, kind: str) -> list:
+    def finished(
+        self, auto: Automations, answer: str, kind: str, on_time: bool = False
+    ) -> list:
         auto.backup_at = ""
-        auto.start("job", "do something", kind=kind)
+        auto.start("job", "do something", kind=kind, on_time=on_time)
         job = jobs.list_jobs(auto.root)[0]
         token = json.loads(job["report"])["token"]
         deadline = time.monotonic() + 30
@@ -212,6 +217,37 @@ class Jobs(Base):
         self.assertIn("/suggestions yes idea", notices[0].text)
         auto.mark_sent(notices[0].key)
         self.assertEqual(jobs.list_jobs(auto.root), [])
+
+    def test_quiet_hours_hold_nightly_work_but_not_a_job_with_a_chosen_time(self) -> None:
+        self.init()
+        for on_time in (True, False):
+            with self.subTest(on_time=on_time):
+                auto = self.automations()
+                notice = self.finished(auto, "Good morning", "run", on_time)[0]
+                self.assertEqual(may_interrupt(notice.key), on_time)
+                auto.mark_sent(notice.key)
+
+    def test_a_run_after_wake_up_is_not_on_time(self) -> None:
+        self.init("--morning-brief", "07:00", "--weekly-summary", "20:00")
+        auto = self.automations(datetime(2030, 1, 6, 6, 0, tzinfo=ZONE))
+        auto.backup_at = ""
+        runs: list[bool] = []
+        auto.start = lambda *a, on_time=False, **k: runs.append(on_time)
+        for moment in ((6, 6, 0), (6, 7, 1), (7, 0, 30)):
+            auto.clock["now"] = datetime(2030, 1, *moment, tzinfo=ZONE)
+            auto.run_due()
+        # The brief at 07:01, and Sunday's summary when the lid opened at 00:30.
+        self.assertEqual(runs, [True, False])
+
+    def test_a_line_added_after_midnight_skips_the_evening_before(self) -> None:
+        self.init("--weekly-summary", "20:00")
+        auto = self.automations(datetime(2030, 1, 7, 0, 45, tzinfo=ZONE))
+        auto.backup_at = ""
+        runs: list[str] = []
+        auto.start = lambda name, *a, **k: runs.append(name)
+        auto.run_due()
+        auto.run_due()
+        self.assertEqual(runs, [])
 
     def test_bad_line_does_not_restart_the_others(self) -> None:
         self.init()
@@ -419,6 +455,101 @@ class SetupAndTools(Base):
             opener=browse, timeout_seconds=20,
         )
         self.assertEqual(got, [404, {"token": "abc"}])
+
+    def _connect(self, pasted: str, *flags: str) -> tuple[int, list[str], str]:
+        """Run telegram-connect with a person who pastes and sends the code."""
+
+        pages: list[str] = []
+        said: list[str] = []
+
+        class Client:
+            def __init__(self, token: str) -> None:
+                if token != TOKEN:
+                    raise ValueError("wrong token reached the client")
+
+            def get_me(self):
+                return {"username": "friend_test_bot"}
+
+            def get_updates(self, *, offset, long_poll_seconds):
+                code = said[-1].split("/start ")[1]
+                return [] if offset else [
+                    {"update_id": 7, "message": {"text": f"/start {code}",
+                     "chat": {"id": 1001, "type": "private"}}}
+                ]
+
+        def browse(url: str) -> None:
+            data = urllib.parse.urlencode({"token": pasted}).encode()
+
+            def post() -> None:
+                with urllib.request.urlopen(url, data=data, timeout=5) as page:
+                    pages.append(page.read().decode())
+
+            threading.Thread(target=post).start()
+
+        real = local_form.ask
+        with (
+            mock.patch("mundsen_agent.assistant_commands.TelegramClient", Client),
+            mock.patch(
+                "mundsen_agent.assistant_commands.local_form.ask",
+                lambda *a, **k: real(*a, **k, opener=browse, timeout_seconds=10),
+            ),
+            mock.patch("builtins.print", lambda *a, **k: said.append(str(a[0]))),
+        ):
+            code = main(["--home", str(self.paths.home), "telegram-connect", *flags])
+        return code, pages, "\n".join(said)
+
+    def test_connect_accepts_the_whole_botfather_message_and_shows_the_code(self) -> None:
+        code, pages, said = self._connect(
+            f"Use this token to access the HTTP API:\n{TOKEN}\nKeep your token secure"
+        )
+        self.assertEqual(code, 0)
+        pairing = said.split("/start ")[1].split()[0]
+        self.assertIn(f"/start {pairing}", pages[0])
+        self.assertIn(f"https://t.me/friend_test_bot?start={pairing}", pages[0])
+        self.assertIn(TOKEN, self.paths.secrets_file.read_text())
+
+    def test_a_new_token_needs_replace(self) -> None:
+        configure_telegram(self.paths, token="1234567:" + "x" * 30, chat_id=5)
+        self.assertEqual(main(["--home", str(self.paths.home), "telegram-connect"]), 0)
+        self.assertNotIn(TOKEN, self.paths.secrets_file.read_text())
+        offset = self.paths.telegram_offset_file
+        offset.parent.mkdir(parents=True, exist_ok=True)
+        offset.write_text("999999")
+        self.assertEqual(self._connect(TOKEN, "--replace")[0], 0)
+        self.assertFalse(offset.exists())  # numbers from another bot
+        self.assertIn(TOKEN, self.paths.secrets_file.read_text())
+
+    def test_time_zone_follows_the_computer_unless_given(self) -> None:
+        with mock.patch.dict(os.environ, {"TZ": "Europe/London"}):
+            main(["--home", str(self.paths.home), "init-instance"])
+        self.assertIn("Europe/London", (self.paths.instance_dir / "instance.yaml").read_text())
+
+    def test_uninstall_without_a_keyboard_asks_for_yes(self) -> None:
+        self.paths.releases_dir.mkdir(parents=True)
+        command = ["--home", str(self.paths.home), "uninstall", "--purge-runtime"]
+        with (
+            mock.patch("mundsen_agent.cli.ServiceManager"),
+            mock.patch("builtins.input", side_effect=EOFError),
+        ):
+            self.assertEqual(main(command), 1)
+            self.assertTrue(self.paths.releases_dir.exists())
+            self.assertEqual(main([*command, "--yes"]), 0)
+        self.assertFalse(self.paths.releases_dir.exists())
+
+    def test_checking_the_sign_in_never_starts_one(self) -> None:
+        with mock.patch("mundsen_agent.cli.interactive_login") as login:
+            command = ["--home", str(self.paths.home), "auth", "claude", "--check"]
+            self.assertEqual(main(command), 1)
+        login.assert_not_called()
+
+    def test_one_installed_provider_is_healthy(self) -> None:
+        claude = self.paths.provider_home / ".local" / "bin" / "claude"
+        claude.parent.mkdir(parents=True)
+        claude.write_text("#!/bin/sh\nexit 1\n")
+        claude.chmod(0o700)
+        checks = {c.name: c for c in run_health_checks(self.paths, service=False)}
+        self.assertTrue(checks["providers_installed"].ok)
+        self.assertFalse(checks["subscription_auth"].ok)
 
 
 class Connectors(unittest.TestCase):

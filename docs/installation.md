@@ -79,7 +79,9 @@ It then starts setup (skip this with `--no-setup`), which:
 10. Asks separately whether the assistant may send the first Telegram message.
 11. Offers a LaunchAgent on macOS or a systemd user service on Linux.
 
-The installer can be run again. Existing personal files are kept. An existing
+The installer can be run again, also after an interruption. If one of the two
+agent CLIs cannot be downloaded, the installation continues with the other.
+Existing personal files are kept. An existing
 release with the same version must pass its stored integrity check and is never
 silently overwritten or approved anew. An optional Lima installation would be
 documented as a separate profile and must not make native hardware an indirect
@@ -170,7 +172,7 @@ module settings. The installer never writes a secret value to terminal output.
 - an active, verified Mundsen Agent release
 - a valid instance schema
 - private file permissions
-- both agent CLIs installed and at least one signed in
+- at least one agent CLI installed and signed in
 - the Telegram API reachable (with `--network`)
 - an active LaunchAgent on macOS or systemd user service on Linux
 
@@ -195,6 +197,8 @@ existing runtime, configuration, memories or sign-in.
 mundsen-agent uninstall
 mundsen-agent uninstall --purge-runtime
 ```
+
+Add `--yes` to the second when it runs without a keyboard.
 
 The first removes the background service and keeps everything else. The second
 also removes, after confirmation, releases, provider programs, tools, cache and

@@ -16,6 +16,7 @@ from __future__ import annotations
 import importlib.resources
 import json
 import os
+import re
 import stat
 import tempfile
 from dataclasses import dataclass, replace
@@ -266,6 +267,8 @@ class OnboardingRouter:
     ) -> AgentResponse:
         if self.state.completed:
             return self.inner.route(message, cancel_event=cancel_event)
+        if re.fullmatch(r"/start(@\w+)?( \S+)?", message.strip()):
+            message = "Hello"  # Telegram's Start button, not something they wrote
         if message.strip().startswith("/") and not is_skip_request(message):
             # Router commands such as /new or /status must keep working.
             return self.inner.route(message, cancel_event=cancel_event)
